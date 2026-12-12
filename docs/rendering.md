@@ -17,6 +17,8 @@
 - land / water の各 `InstancedMesh` は、対応する terrain のセルだけを packed instance として保持しています。
 - 色は `setColorAt` を使って instance ごとに設定しています。
 
+地表の質感は [surfaceCellMaterial.ts](../src/render/surfaceCellMaterial.ts) で設定します。土地はノイズで色と高さに変化をつけ、水面は時間とともに波の高さ、明暗、法線を変えます。roughness は土地が 0.66、水面が 0.15 で、どちらも固定です。法線の計算方法は [TSL の実装メモ](tsl-surface-shading-notes.md) にまとめています。
+
 関連コード:
 
 - [src/render/SurfaceCellInstances.ts](../src/render/SurfaceCellInstances.ts)
@@ -33,26 +35,31 @@
 ## 植生オブジェクト
 
 - 植生は木と雑草の 2 系統です。
-- どちらも `InstancedMesh` を使い、全セル共通の geometry を最大数ぶん確保しています。
+- どちらも `InstancedMesh` を使い、種類ごとに 1 つの geometry を共有します。インスタンス用のバッファは全セルの最大表示数ぶん確保します。
 - 木は `ConeGeometry`、雑草は `BoxGeometry` をベースにしています。
 - tree / weed の各 `InstancedMesh` は、表示する植生だけを packed instance として保持します。
 - instance matrix、instance color、`weedPhase` は動的更新用の buffer として扱います。
-- 木は `TREE_VEGETATION_THRESHOLD` 以上で表示されます。
-- 雑草は低い vegetation でも表示され、1セルあたり最大36本です。
+- 土地では植生量が 0.22 以上になると木を最大 5 本表示します。
+- 雑草は土地の植生量が 0.01 以上で表示され、1 セルあたり最大 36 本です。水場では木も雑草も表示しません。
 - tree / weed のセル中心からの配置距離は、基準レイアウトの1.5倍です。
-- 各instanceの位置は表示用のセル半球へ投影し、上方向は接地点の半球法線へ合わせます。
+- 五角形セルでは植生の配置と大きさに 0.9 倍の補正をかけます。
+- 各 instance の位置は表示用のセル半球へ投影し、上方向は接地点の半球法線へ合わせます。
 - 各 instance の位置、傾き、scale、色はセルごとに更新されます。
 - mesh、geometry、material、同期、破棄は `VegetationInstances` が所有します。
 - weed は TSL の `time` と固定の `weedPhase` instanced attribute を使い、根元を固定したまま個体ごとに位相をずらして頂点を揺らします。
 - weed geometry は生成時にY方向へ移動して根元を原点、先端をY=1とし、傾斜とTSL変位の基準を根元に揃えます。
 - `weedPhase` は `cell.id` とセル内の weed index から決めるため、packed instance の slot が変わっても同じ weed の位相は変わりません。
-- 揺れは GPU の頂点変位で行うため、アニメーション中に CPU 側の instance matrix は更新しません。
+- 揺れは GPU の頂点変位で行うため、揺れのために CPU 側で毎フレーム instance matrix を更新する必要はありません。
 
 関連コード:
 
 - [src/render/cellVegetationAppearance.ts](../src/render/cellVegetationAppearance.ts)
 - [src/render/vegetationMaterial.ts](../src/render/vegetationMaterial.ts)
 - [src/render/VegetationInstances.ts](../src/render/VegetationInstances.ts)
+
+## 一時停止中の描画
+
+[アプリの描画ループ](../src/app.ts) は Pause 中や Paint 中も動きます。セルの自動更新が止まっていても、TSL の `time` を使う水面の波と雑草の揺れは続きます。
 
 ## 選択表示
 
@@ -81,20 +88,9 @@
 
 ## Test Hook
 
-- E2E テスト用に `window.__goldbergTestState` を公開しています。
-- これは本番機能ではなく、Playwright から不安定な canvas UI 操作を直接再現しないための補助です。
-- 現在は次のような用途を持ちます。
-- カメラ位置の取得
-- テスト用のカメラ回転とズーム
-- interactive な canvas point の取得
-- paint mode の切り替え
-- brush の切り替え
-- 複数 point への paint stroke 適用
-- selected cell summary / cell terrain の取得
+[AppController](../src/app.ts) は起動時に `window.__goldbergTestState` を設定し、破棄時に削除します。カメラの位置取得・回転・ズームのほか、描画領域内の操作可能な座標の取得、ペイントモードやブラシの切り替え、連続ペイント、選択セルや地形の取得ができます。
 
-定義箇所:
-
-- [src/app.ts](../src/app.ts)
+[Playwright のテスト](../tests/app.spec.ts) では、閲覧時の回転・ズームにこのフックを使います。ペイント時は canvas にポインターイベントを送り、ドラッグ前後でカメラ位置が変わらないことを確認します。
 
 ## WebGPU 依存
 
