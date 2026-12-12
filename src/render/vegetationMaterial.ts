@@ -1,10 +1,11 @@
-import { MeshStandardNodeMaterial } from "three/webgpu";
+import { MeshStandardNodeMaterial, type Node } from "three/webgpu";
 import {
   attribute,
   positionGeometry,
   positionLocal,
+  referenceAttribute,
   time,
-  vec3
+  vec4
 } from "three/tsl";
 
 const WEED_SWAY_SPEED = 1.65;
@@ -27,9 +28,10 @@ export function createWeedMaterial() {
     .sin()
     .mul(WEED_CROSS_SWAY_AMPLITUDE);
 
-  material.positionNode = positionLocal.add(
-    vec3(sway, 0, crossSway).mul(bendWeight)
-  );
+  // positionLocal はインスタンス変換済み。揺れには回転とスケールだけを適用する。
+  const instanceMatrix: Node = referenceAttribute("instanceMatrix", "mat4");
+  const offset = (instanceMatrix as Node<"mat4">).mul(vec4(sway, 0, crossSway, 0)).xyz;
+  material.positionNode = positionLocal.add(offset.mul(bendWeight));
 
   return material;
 }
