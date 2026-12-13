@@ -35,6 +35,7 @@ describe("buildSelectedCellSummary", () => {
         moisture: 0.345,
         vegetation: 0.678,
         fertility: 0.912,
+        cloudCover: 0.786,
         geology: 0.234
       }),
       createCell({
@@ -55,6 +56,7 @@ describe("buildSelectedCellSummary", () => {
       waterAdjacency: "1.00",
       fertility: "0.50 +0.41",
       elevation: "0.50",
+      cloudCover: "0.79",
       geology: "0.23"
     });
   });

@@ -133,6 +133,7 @@ export function createAppLayout(
               <div><dt>Fertility</dt><dd data-stat="fertility"></dd></div>
               <div><dt>Elevation</dt><dd data-stat="elevation"></dd></div>
               <div><dt>Geology</dt><dd data-stat="geology"></dd></div>
+              <div><dt>Cloud Cover</dt><dd data-stat="cloud-cover"></dd></div>
             </dl>
           </div>
         </div>
@@ -168,6 +169,7 @@ export function createAppLayout(
   const waterAdjStat = root.querySelector<HTMLElement>("[data-stat='water-adj']");
   const fertilityStat = root.querySelector<HTMLElement>("[data-stat='fertility']");
   const elevationStat = root.querySelector<HTMLElement>("[data-stat='elevation']");
+  const cloudCoverStat = root.querySelector<HTMLElement>("[data-stat='cloud-cover']");
   const geologyStat = root.querySelector<HTMLElement>("[data-stat='geology']");
 
   if (
@@ -198,6 +200,7 @@ export function createAppLayout(
     !waterAdjStat ||
     !fertilityStat ||
     !elevationStat ||
+    !cloudCoverStat ||
     !geologyStat
   ) {
     throw new Error("Control elements were not created.");
@@ -231,6 +234,7 @@ export function createAppLayout(
     waterAdjStat,
     fertilityStat,
     elevationStat,
+    cloudCoverStat,
     geologyStat
   };
 

@@ -19,8 +19,13 @@ describe("createGoldbergMesh", () => {
     expect(createGoldbergMesh(10).cells.map(c => c.elevation)).toEqual(cells.map(c => c.elevation));
   });
 
-  it("五角形を含む全セルの雲量を 0 で初期化する", () => {
-    expect(mesh.cells.every(cell => cell.cloudCover === 0)).toBe(true);
+  it("全セルの雲量は再現可能で、快晴の中に隣接した雲がある", () => {
+    const { cells } = createGoldbergMesh(10);
+    const cover = cells.map(c => c.cloudCover);
+    expect(cover.every(value => value >= 0 && value <= 1)).toBe(true);
+    expect(cover.filter(value => value === 0).length).toBeGreaterThan(cells.length / 2);
+    expect(cells.some(c => c.cloudCover > 0 && c.neighbors.some(id => cover[id] > 0))).toBe(true);
+    expect(createGoldbergMesh(10).cells.map(c => c.cloudCover)).toEqual(cover);
   });
 
   it("期待されるセル数を生成する", () => {

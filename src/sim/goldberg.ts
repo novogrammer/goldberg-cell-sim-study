@@ -1,3 +1,4 @@
+import { ImprovedNoise } from "three/addons/math/ImprovedNoise.js";
 import { Vector3 } from "three/webgpu";
 
 import type { Cell, CellFaceGeometry, GoldbergMeshData, GoldbergPolyhedronGeometry } from "../types";
@@ -372,6 +373,15 @@ function elevationAt({ x, y, z }: Vector3) {
   );
 }
 
+// 球面上の二つのスケールのノイズから、密度の高い領域だけを雲にする。
+const cloudNoise = new ImprovedNoise();
+
+function cloudCoverAt({ x, y, z }: Vector3) {
+  const broad = cloudNoise.noise(x * 2.6 + 66, y * 4.6 + 35, z * 2.7);
+  const detail = cloudNoise.noise(x * 8, y * 8, z * 8);
+  return clamp01((broad + detail * 0.18 - 0.51) * 3.7);
+}
+
 function createInitialPlanetEnvironment(
   cells: Cell[],
   geometry: GoldbergPolyhedronGeometry
@@ -402,6 +412,7 @@ function createInitialPlanetEnvironment(
       baseFertility: fertility,
       fertility,
       geology,
+      cloudCover: cloudCoverAt(center),
       moisture,
       nextMoisture: moisture,
       vegetation,

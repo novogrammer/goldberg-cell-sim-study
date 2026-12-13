@@ -107,7 +107,7 @@ class SimulationSceneController implements SimulationScene {
     const ambient = new AmbientLight("#ffffff", 0.35);
     this.scene.add(this.sun, ambient);
     setupAtmosphere(this.scene, this.sun);
-    this.clouds = new Clouds(this.scene, this.sun);
+    this.clouds = new Clouds(this.scene, this.sun, meshData.geometry.faces);
 
     const group = new Group();
     this.scene.add(group);
@@ -162,6 +162,7 @@ class SimulationSceneController implements SimulationScene {
   }
 
   updateCells(cells: Cell[]) {
+    this.clouds.sync(cells);
     if (this.surface.sync(cells)) {
       this.selectionOverlay.update();
     }
