@@ -25,6 +25,7 @@ export class PlanetSurface {
   private readonly radii: number[][] = [];
   private readonly starts: number[] = [];
   private readonly directions: Vector3[];
+  private readonly baseRadii: Float64Array;
   private readonly owners: number[][];
   private readonly midpoints: [number, number][] = [];
   private readonly edgeCells = new Map<number, [number, number]>();
@@ -90,6 +91,12 @@ export class PlanetSurface {
     this.starts.push(this.triangleCells.length);
 
     const size = this.directions.length;
+    // 陸と水面を同じ量だけ下げ、湖岸の位置とセル間の連続性を保つ。
+    const bevelDepth = faces.reduce((sum, face) => sum + face.inradius, 0) / faces.length * 0.08;
+    this.baseRadii = new Float64Array(size).fill(RADIUS);
+    for (const outline of this.outlines) {
+      for (const i of outline) this.baseRadii[i] = RADIUS - bevelDepth;
+    }
     this.elevations = new Float64Array(faces.length).fill(NaN);
     this.heights = new Float64Array(size);
     this.colors = this.directions.map(() => new Color());
@@ -99,12 +106,11 @@ export class PlanetSurface {
       geometry.setAttribute("color", new Float32BufferAttribute(size * 3, 3));
     }
     const water = this.waterMesh.geometry;
-    const normals = new Float32BufferAttribute(size * 3, 3);
     this.directions.forEach(({ x, y, z }, i) => {
-      normals.setXYZ(i, x, y, z);
-      water.attributes.position.setXYZ(i, x * RADIUS, y * RADIUS, z * RADIUS);
+      const radius = this.baseRadii[i];
+      water.attributes.position.setXYZ(i, x * radius, y * radius, z * radius);
     });
-    water.setAttribute("normal", normals);
+    water.computeVertexNormals();
   }
 
   sync(cells: Cell[]) {
@@ -148,13 +154,14 @@ export class PlanetSurface {
     const tint = new Color();
     for (let i = 0; i < h.length; i++) {
       const { r, g, b } = colors[i];
-      land.attributes.color.setXYZ(i, r, g, b);
+      const shade = this.baseRadii[i] < RADIUS ? 0.7 : 1;
+      land.attributes.color.setXYZ(i, r * shade, g * shade, b * shade);
       if (!changed) continue;
       const { x, y, z } = this.directions[i];
-      const radius = RADIUS + h[i];
+      const radius = this.baseRadii[i] + h[i];
       land.attributes.position.setXYZ(i, x * radius, y * radius, z * radius);
       tint.copy(shallows).lerp(depths, 1 - Math.exp(Math.min(0, h[i]) * 75));
-      water.attributes.color.setXYZ(i, tint.r, tint.g, tint.b);
+      water.attributes.color.setXYZ(i, tint.r * shade, tint.g * shade, tint.b * shade);
     }
     land.attributes.color.needsUpdate = true;
     if (changed) {
@@ -168,7 +175,7 @@ export class PlanetSurface {
 
   outline(cellId: number) {
     return this.outlines[cellId]?.map(i =>
-      this.directions[i].clone().multiplyScalar(RADIUS + Math.max(0, this.heights[i]) + 0.002)
+      this.directions[i].clone().multiplyScalar(this.baseRadii[i] + Math.max(0, this.heights[i]) + 0.002)
     );
   }
 

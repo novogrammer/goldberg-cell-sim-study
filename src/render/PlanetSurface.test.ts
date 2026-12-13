@@ -5,6 +5,30 @@ import { setCellTerrainKind } from "../editor/planetEditor";
 import { PlanetSurface } from "./PlanetSurface";
 
 describe("PlanetSurface", () => {
+  it("平坦な陸と水面でも五角形・六角形の共有辺が一段低く、選択線はその上にある", () => {
+    const mesh = createGoldbergMesh(3);
+    const surface = new PlanetSurface(mesh);
+    for (const kind of ["land", "water"] as const) {
+      surface.sync(mesh.cells.map(c => ({
+        ...c, terrainKind: kind, elevation: kind === "land" ? 0.5 : 0.2
+      })));
+      const geometry = (kind === "land" ? surface.landMesh : surface.waterMesh).geometry;
+      const position = geometry.attributes.position;
+      for (const pentagon of [true, false]) {
+        const id = mesh.cells.find(c => c.isPentagon === pentagon)!.id;
+        const center = new Vector3().fromBufferAttribute(position, id);
+        for (const point of surface.outline(id)) {
+          const direction = point.clone().normalize();
+          const ray = new Raycaster(direction.clone().multiplyScalar(3), direction.negate());
+          const hit = ray.intersectObject(kind === "land" ? surface.landMesh : surface.waterMesh)[0];
+          expect(hit.point.length()).toBeLessThan(center.length() - 0.001);
+          expect(point.length() - hit.point.length()).toBeCloseTo(0.002, 5);
+        }
+      }
+    }
+    surface.dispose();
+  });
+
   it("五角形と六角形の辺を共有し、細分化しても穴がない", () => {
     const mesh = createGoldbergMesh(3);
     const surface = new PlanetSurface(mesh);
