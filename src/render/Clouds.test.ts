@@ -1,6 +1,7 @@
+import { DirectionalLight, LineSegments, Scene } from "three/webgpu";
 import { expect, it } from "vitest";
 import { createGoldbergMesh } from "../sim/goldberg";
-import { fillCloudDensity, SIZE } from "./Clouds";
+import { Clouds, fillCloudDensity, SIZE } from "./Clouds";
 
 it("五角形と隣接セルの雲が重なる場所では両方の雲量が密度に反映される", () => {
   const { cells, geometry } = createGoldbergMesh(10);
@@ -50,4 +51,32 @@ it("同じ雲量でも微雨は透過し、降雨が強いほど雨脚が濃く�
   expect(medium).toBeGreaterThan(0);
   expect(intensity(0.017)).toBeGreaterThan(medium);
   expect(intensity(0)).toBe(0);
+});
+
+it("近景で雨脚があるときだけ雨粒を描画し、地表の深度を上書きしない", () => {
+  const { cells, geometry } = createGoldbergMesh(2);
+  const scene = new Scene();
+  const sun = new DirectionalLight();
+  const clouds = new Clouds(scene, sun, geometry.faces);
+  try {
+    const drops = scene.children.find(object => object instanceof LineSegments)!;
+    clouds.sync(cells, 0);
+    clouds.updateDistance(2.4);
+    expect(drops.visible).toBe(false);
+    cells[0].cloudCover = 0.5;
+    cells[0].rainfall = 0.015;
+    clouds.sync(cells, 0);
+    clouds.updateDistance(2.4);
+    expect(drops.visible).toBe(true);
+    expect(drops.material).toMatchObject({ depthTest: true, depthWrite: false });
+    clouds.updateDistance(4.4);
+    expect(drops.visible).toBe(false);
+    cells[0].rainfall = 0;
+    clouds.sync(cells, 0);
+    clouds.updateDistance(2.4);
+    expect(drops.visible).toBe(false);
+  } finally {
+    clouds.dispose();
+    sun.dispose();
+  }
 });

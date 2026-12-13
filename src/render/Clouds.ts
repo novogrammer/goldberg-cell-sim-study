@@ -1,10 +1,11 @@
 import {
-  Data3DTexture, DoubleSide, LinearFilter, Mesh, MeshBasicNodeMaterial,
+  Data3DTexture, DoubleSide, Float32BufferAttribute, InstancedBufferGeometry,
+  LineBasicNodeMaterial, LineSegments, LinearFilter, Mesh, MeshBasicNodeMaterial,
   RedFormat, RGFormat, SphereGeometry, type DirectionalLight, type Node, type Scene
 } from "three/webgpu";
 import {
-  Fn, If, Loop, cameraPosition, float, frontFacing, lightPosition,
-  positionWorld, shadow, texture3D, uniform, vec3, vec4
+  Fn, If, Loop, cameraPosition, float, frontFacing, hash, instanceIndex, lightPosition,
+  positionGeometry, positionWorld, shadow, texture3D, time, uniform, varying, vec3, vec4
 } from "three/tsl";
 import { ImprovedNoise } from "three/addons/math/ImprovedNoise.js";
 import type { Cell, CellFaceGeometry } from "../types";
@@ -16,6 +17,9 @@ const RADIUS = SURFACE_RADIUS * 1.13;
 const HALF_HEIGHT = 0.059;
 const OUTER = RADIUS + HALF_HEIGHT;
 const INNER = RADIUS - HALF_HEIGHT;
+const DROP_DISTANCE = 3.9;
+const DROP_COUNT = 64000;
+const RAIN_THRESHOLD = 0.004;
 const DIAMETER = (OUTER + 0.02) * 2;
 const SPACING = DIAMETER / SIZE;
 
@@ -27,7 +31,7 @@ export function fillCloudDensity(data: Uint8Array, faces: CellFaceGeometry[], ce
     const cover = cells[cellId].cloudCover;
     if (cover * 255 < 0.5) continue; // 8 bit で寄与がゼロになるセル
     // 弱い雨は透過させ、通常の強い雨から徐々に上限へ近づける。
-    const rain = Math.max(0, Math.min(1, (cells[cellId].rainfall - 0.004) / 0.013));
+    const rain = Math.max(0, Math.min(1, (cells[cellId].rainfall - RAIN_THRESHOLD) / 0.013));
     const width = inradius * 2.5;
     const height = HALF_HEIGHT * (0.45 + 0.55 * cover);
     const extent = Math.ceil(Math.hypot(width, height) / SPACING);
@@ -81,6 +85,42 @@ function createCloudDetail() {
   return new Data3DTexture(data, DETAIL_SIZE, DETAIL_SIZE, DETAIL_SIZE);
 }
 
+function createRaindrops(
+  light: Node<"vec3">,
+  distant: Node<"float">,
+  rainStrength: (above: Node<"vec3">) => Node<"float">
+) {
+  // 雨粒の先端と尾。落下ごとに球面上の出発点を選び、雨脚と同じ雲の下だけに描く。
+  const drops = new LineSegments(
+    new InstancedBufferGeometry(),
+    new LineBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
+  );
+  drops.geometry.setAttribute("position", new Float32BufferAttribute([0, 0, 0, 1, 0, 0], 3));
+  drops.geometry.instanceCount = DROP_COUNT;
+  drops.frustumCulled = false;
+  const tail = positionGeometry.x;
+  const speed = hash(instanceIndex).mul(0.8).add(1.8);
+  const cycle = time.mul(speed).add(hash(instanceIndex.add(DROP_COUNT)));
+  const seed = instanceIndex.add(cycle.floor().toUint().mul(DROP_COUNT));
+  const longitude = hash(seed.mul(3)).mul(2 * Math.PI);
+  const y = hash(seed.mul(3).add(1)).mul(2).sub(1);
+  const width = y.mul(y).oneMinus().sqrt();
+  const direction = vec3(width.mul(longitude.sin()), y, width.mul(longitude.cos()));
+  const rain = rainStrength(direction.mul(RADIUS)).sqrt();
+  const visible = rain.sub(hash(seed.mul(3).add(2))).smoothstep(-0.04, 0.04);
+  const progress = cycle.fract();
+  const fall = progress.sub(tail.mul(speed).mul(0.058)).max(0);
+  const east = vec3(direction.z, 0, direction.x.negate());
+  drops.material.positionNode = direction.mul(float(RADIUS).sub(fall.mul(RADIUS - SURFACE_RADIUS)))
+    .add(east.mul(fall).mul(0.023));
+  const lit = direction.dot(light).smoothstep(-0.25, 0.65);
+  const alpha = visible.mul(rain).mul(distant.oneMinus())
+    .mul(progress.smoothstep(0, 0.12)).mul(progress.smoothstep(0.88, 1).oneMinus())
+    .mul(tail.mul(-0.66).add(0.78));
+  drops.material.colorNode = varying(vec4(vec3(0.58, 0.81, 1).mul(lit.add(0.15)), alpha));
+  return drops;
+}
+
 export class Clouds {
   private readonly data = new Uint8Array(SIZE ** 3 * 2);
   private readonly volume = new Data3DTexture(this.data, SIZE, SIZE, SIZE);
@@ -88,6 +128,8 @@ export class Clouds {
   private readonly angle = uniform(0);
   private readonly geometry = new SphereGeometry(OUTER, 96, 64);
   private readonly material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide });
+  private readonly drops: ReturnType<typeof createRaindrops>;
+  private hasRain = false;
   private readonly terrainShadow: Node;
   private readonly cover: Float64Array;
   private readonly rainfall: Float64Array;
@@ -112,6 +154,10 @@ export class Clouds {
       const gaps = cover.smoothstep(0.15, 0.40).oneMinus().mul(0.17).add(0.035);
       return cover.mul(detail.mul(10).sub(4.62)).sub(gaps).clamp(0, 1);
     };
+    const rainStrength = (above: Node<"vec3">, column: Node<"vec4"> = weather(above)) => {
+      return column.g.mul(density(above, column.r).smoothstep(0.01, 0.26));
+    };
+    const distant = cameraPosition.length().smoothstep(2.4, DROP_DISTANCE);
     const samples = 24;
     const rainSamples = 20;
     this.material.colorNode = Fn(() => {
@@ -150,10 +196,10 @@ export class Clouds {
           const above = p.normalize().mul(RADIUS).toConst();
           const column = weather(above).toConst();
           If(column.g.greaterThan(0), () => {
-            const streak = density(above, column.r).smoothstep(0.01, 0.26);
+            const strength = rainStrength(above, column);
             const height = p.length().sub(SURFACE_RADIUS).div(RADIUS - SURFACE_RADIUS);
             const fade = height.smoothstep(0, 0.75).mul(height.smoothstep(0.82, 1).oneMinus());
-            depth.addAssign(column.g.mul(streak).mul(fade).mul(rainStep));
+            depth.addAssign(strength.mul(fade).mul(rainStep));
           });
         });
       });
@@ -167,9 +213,12 @@ export class Clouds {
       ));
       transmittance.mulAssign(throughRain);
       const opacity = transmittance.oneMinus();
-      return vec4(radiance.div(opacity.max(0.001)), opacity.mul(0.91).mul(cameraPosition.length().smoothstep(2.4, 3.9)));
+      return vec4(radiance.div(opacity.max(0.001)), opacity.mul(0.91).mul(distant));
     })();
     scene.add(new Mesh(this.geometry, this.material));
+
+    this.drops = createRaindrops(light, distant, rainStrength);
+    scene.add(this.drops);
 
     // 地表から太陽方向に進み、雲層の中心付近を参照して影を落とす。
     const along = positionWorld.dot(light);
@@ -181,9 +230,14 @@ export class Clouds {
     sun.shadow.shadowNode = (this.terrainShadow as Node<"vec3">).mul(shade.oneMinus());
   }
 
+  updateDistance(distance: number) {
+    this.drops.visible = this.hasRain && distance < DROP_DISTANCE;
+  }
+
   sync(cells: Cell[], windAngle: number) {
     this.angle.value = windAngle;
     if (cells.every(c => this.cover[c.id] === c.cloudCover && this.rainfall[c.id] === c.rainfall)) return;
+    this.hasRain = cells.some(c => c.rainfall > RAIN_THRESHOLD && c.cloudCover > 0);
     fillCloudDensity(this.data, this.faces, cells);
     for (const c of cells) {
       this.cover[c.id] = c.cloudCover;
@@ -193,6 +247,8 @@ export class Clouds {
   }
 
   dispose() {
+    this.drops.geometry.dispose();
+    this.drops.material.dispose();
     this.geometry.dispose();
     this.volume.dispose();
     this.detail.dispose();

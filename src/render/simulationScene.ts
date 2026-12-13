@@ -155,6 +155,7 @@ class SimulationSceneController implements SimulationScene {
     const deltaSeconds = Math.min(0.05, (now - this.lastRenderTimestamp) / 1000);
     this.lastRenderTimestamp = now;
     this.controls.update(deltaSeconds);
+    this.clouds.updateDistance(this.camera.position.length());
     this.renderer.render(this.scene, this.camera);
   }
 
