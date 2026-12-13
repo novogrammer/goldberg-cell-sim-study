@@ -31,7 +31,9 @@ const MAX_TREES = 5;
 const MIN_VISIBLE_WEEDS = 8;
 const WEEDS_PER_VISIBLE_TREE = 8;
 const VEGETATION_SPREAD = 1.18;
-const TREE_SURFACE_ANCHOR = 0.24;
+const sparseTint = new Color("#ffe9ad");
+const forestTint = new Color("#96eddc");
+const treeTint = new Color();
 const WEED_PHASE_STEP = Math.PI * (3 - Math.sqrt(5));
 const WEED_LAYOUT_ROTATION = Math.PI / 18;
 const localUp = new Vector3(0, 1, 0);
@@ -156,7 +158,6 @@ function setInstanceTransform(
   mesh: InstancedMesh,
   index: number,
   layout: CellVegetationLayout,
-  offset: number,
   localScale: Vector3,
   tint: Color,
   slot: number,
@@ -165,7 +166,7 @@ function setInstanceTransform(
 ) {
   const { direction, rotation } = layout.slots[slot];
   const radius = surface.vegetationRadius(cellId, slot, direction);
-  tempWorldPosition.copy(direction).multiplyScalar(radius + offset * layout.cellScale);
+  tempWorldPosition.copy(direction).multiplyScalar(radius);
   tempScale.copy(localScale).multiplyScalar(layout.cellScale);
   tempMatrix.compose(tempWorldPosition, rotation, tempScale);
   mesh.setMatrixAt(index, tempMatrix);
@@ -190,8 +191,11 @@ export function syncPackedVegetationInstances(
     }
 
     const state = getVegetationIndicatorState(cell);
-    const treeBaseHeight = layout.sizeUnit * 1.28;
-    const treeBaseRadius = layout.sizeUnit * 0.22;
+    const canopy = Math.max(0, Math.min(1, (cell.vegetation - TREE_VEGETATION_THRESHOLD) / 0.6));
+    const treeBaseHeight = layout.sizeUnit * 1.18;
+    // 樹冠が疎林では離れ、密林では隣の木に重なる幅まで育つ。
+    const treeBaseRadius = layout.sizeUnit * (0.26 + 0.48 * canopy);
+    treeTint.copy(sparseTint).lerp(forestTint, canopy);
     const weedBaseHeight = layout.sizeUnit * 0.62;
     const weedBaseRadius = layout.sizeUnit * 0.05;
 
@@ -204,16 +208,15 @@ export function syncPackedVegetationInstances(
       }
 
       const height = treeBaseHeight * state.heightScale * (1 - index * 0.08);
-      const radius = treeBaseRadius * state.radiusScale * (1 - index * 0.06);
+      const radius = treeBaseRadius * state.radiusScale * (1 - index * 0.035);
       tempScale.set(radius, height, radius);
 
       setInstanceTransform(
         treeMesh,
         treePackedIndex,
         layout,
-        height * TREE_SURFACE_ANCHOR,
         tempScale,
-        state.tint,
+        treeTint,
         index,
         cell.id,
         surface
@@ -242,7 +245,6 @@ export function syncPackedVegetationInstances(
         weedMesh,
         weedPackedIndex,
         layout,
-        0,
         tempScale,
         state.tint,
         TREE_INSTANCE_COUNT + index,

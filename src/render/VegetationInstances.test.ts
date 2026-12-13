@@ -1,4 +1,4 @@
-import { StaticDrawUsage, InstancedBufferAttribute } from "three/webgpu";
+import { StaticDrawUsage, InstancedBufferAttribute, Matrix4, Vector3 } from "three/webgpu";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Cell, CellFaceGeometry } from "../types";
@@ -117,6 +117,41 @@ describe("VegetationInstances", () => {
     expect(treeMesh.count).toBe(0);
     expect(weedMesh.count).toBe(0);
     instances.dispose();
+  });
+
+  it("幹と樹冠を単一の材質で描き、植生量が高いと接地した木の樹冠が重なる", () => {
+    const instances = new VegetationInstances(1);
+    const tree = instances.treeMesh;
+    const cell = createCell();
+    const layout = createCellVegetationLayout(createFace(), cell);
+    try {
+      expect(tree.material).toMatchObject({ vertexColors: true });
+      expect(tree.geometry.groups).toHaveLength(0);
+      const { position, color } = tree.geometry.attributes;
+      expect(color.count).toBe(position.count);
+      tree.geometry.computeBoundingBox();
+      expect(tree.geometry.boundingBox!.min.y).toBeLessThan(0);
+      expect(tree.geometry.boundingBox!.max.y).toBeCloseTo(1, 1);
+
+      const gap = (vegetation: number) => {
+        cell.vegetation = vegetation;
+        instances.sync([cell], () => layout, surface);
+        expect(tree.count).toBeGreaterThanOrEqual(2);
+        const [a, b] = [0, 1].map(index => {
+          const matrix = new Matrix4();
+          tree.getMatrixAt(index, matrix);
+          const root = new Vector3().setFromMatrixPosition(matrix);
+          expect(root.length()).toBeCloseTo(surface.vegetationRadius());
+          return { root, radius: new Vector3().setFromMatrixScale(matrix).x };
+        });
+        return a.root.distanceTo(b.root) - a.radius - b.radius;
+      };
+      expect(gap(0.25)).toBeGreaterThan(0);
+      expect(gap(1)).toBeLessThan(0);
+      expect(tree.count).toBe(5);
+    } finally {
+      instances.dispose();
+    }
   });
 
   it("所有する geometry と material を破棄する", () => {
