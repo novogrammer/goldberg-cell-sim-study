@@ -65,7 +65,10 @@ function createCloudDetail() {
         const r = Math.sqrt((i - mid) ** 2 + yz) * spacing;
         if (Math.abs(r - RADIUS) > HALF_HEIGHT + 2 * spacing) continue;
         const x = i * spacing;
-        const detail = noise.noise(x * 17, y * 17, z * 17) + 0.5 * noise.noise(x * 41, y * 41, z * 41);
+        // 薄い雲が広域に続くときにも、大きな切れ間と細かい雲の縁を残す。
+        const detail = noise.noise(x * 4, y * 4, z * 4)
+          + 0.65 * noise.noise(x * 17, y * 17, z * 17)
+          + 0.32 * noise.noise(x * 41, y * 41, z * 41);
         data[(k * DETAIL_SIZE + j) * DETAIL_SIZE + i] = Math.min(255, Math.max(0, 128 + detail * 96));
       }
     }
@@ -98,7 +101,8 @@ export class Clouds {
       const cover = texture3D(this.volume, p.div(DIAMETER).add(0.5), 0).r;
       const q = vec3(p.x.mul(cos).sub(p.z.mul(sin)), p.y, p.x.mul(sin).add(p.z.mul(cos)));
       const detail = texture3D(this.detail, q.div(DIAMETER).add(0.5), 0).r;
-      return cover.mul(detail.mul(9.3).sub(4.18)).sub(0.043).clamp(0, 1);
+      const gaps = cover.smoothstep(0.15, 0.40).oneMinus().mul(0.17).add(0.035);
+      return cover.mul(detail.mul(10).sub(4.62)).sub(gaps).clamp(0, 1);
     };
     const samples = 24;
     this.material.colorNode = Fn(() => {

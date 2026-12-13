@@ -36,6 +36,8 @@ function createCell(
     windInflows: [],
     cloudCover: 0,
     nextCloudCover: 0,
+    waterVapor: 0,
+    nextWaterVapor: 0,
     moisture,
     nextMoisture: moisture,
     vegetation,
@@ -96,12 +98,12 @@ describe("simulation", () => {
     expect(next).toBe(0);
   });
 
-  it("無風時は地表の更新で陸と水場の雲量を変えない", () => {
+  it("移流・相変化・降雨を止めると陸と水場の雲量を維持する", () => {
     const cells = [
       { ...createCell(0, [1], 0.2), cloudCover: 0.35 },
       { ...createCell(1, [0], 0, false, "water"), cloudCover: 1 }
     ];
-    const next = stepSimulation(cells, { ...DEFAULT_RULE_CONFIG, windSpeed: 0 });
+    const next = stepSimulation(cells, { ...DEFAULT_RULE_CONFIG, windSpeed: 0, condensationRate: 0, cloudEvaporationRate: 0, rainRate: 0 });
     expect(next.map(cell => cell.cloudCover)).toEqual([0.35, 1]);
   });
 

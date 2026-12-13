@@ -36,6 +36,7 @@ export function buildSelectedCellSummary(
     fertility: formatFertility(selectedCell),
     elevation: selectedCell.elevation.toFixed(2),
     cloudCover: selectedCell.cloudCover.toFixed(2),
+    waterVapor: selectedCell.waterVapor.toFixed(2),
     geology: selectedCell.geology.toFixed(2)
   };
 }

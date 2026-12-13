@@ -18,6 +18,8 @@ function createCell(overrides: Partial<Cell>): Cell {
     windInflows: [],
     cloudCover: 0,
     nextCloudCover: 0,
+    waterVapor: 0,
+    nextWaterVapor: 0,
     moisture: 0.5,
     nextMoisture: 0.5,
     vegetation: 0.5,

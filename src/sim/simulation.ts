@@ -2,6 +2,11 @@ import type { Cell, SimulationRuleConfig, SimulationStepContext } from "../types
 
 export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
   windSpeed: 0.008, // rad / step
+  vaporSaturation: 0.8,
+  condensationRate: 0.25,
+  cloudEvaporationRate: 0.02,
+  rainThreshold: 0.025,
+  rainRate: 0.12,
   waterSourceStrength: 0.85,
   moistureSpread: 0.28,
   moistureDecay: 0.1,
@@ -58,33 +63,32 @@ export function getNeighborVegetationInfluence(cell: Cell, cells: Cell[]): numbe
   return sum / cell.neighborCount;
 }
 
+function evaporate(cell: Cell, config: SimulationRuleConfig) {
+  const retention = cell.terrainKind === "water"
+    ? 1
+    : Math.max(0.12, 1 - cell.geology * config.moistureRetentionFromGeology);
+  const available = cell.moisture * config.moistureDecay * retention;
+  return available * (1 - cell.waterVapor) * (1 - cell.cloudCover);
+}
+
 export function updateMoisture(
   cell: Cell,
   cells: Cell[],
-  context: SimulationStepContext
+  context: SimulationStepContext,
+  evaporation = evaporate(cell, context.config)
 ): number {
-  if (cell.terrainKind === "water") {
-    return 1;
+  if (cell.terrainKind === "water") return 1;
+  const { waterSourceStrength, moistureSpread, vegetationMoistureConsumption } = context.config;
+  const sourceGain = getAdjacentWaterInfluence(cell, cells) * waterSourceStrength * (1 - cell.moisture);
+  // 両側で同じ面積を使い、五角形と六角形の間でも水の移動量を一致させる。
+  let diffusion = 0;
+  for (const id of cell.neighbors) {
+    const other = cells[id];
+    const area = Math.min(cell.area / cell.neighborCount, other.area / other.neighborCount);
+    diffusion += (other.moisture - cell.moisture) * area / cell.area;
   }
-
-  const {
-    waterSourceStrength,
-    moistureSpread,
-    moistureDecay,
-    moistureRetentionFromGeology,
-    vegetationMoistureConsumption
-  } = context.config;
-  const adjacentWaterInfluence = getAdjacentWaterInfluence(cell, cells);
-  const neighborMoisture = getNeighborMoistureAverage(cell, cells);
-  const sourceGain = adjacentWaterInfluence * waterSourceStrength * (1 - cell.moisture);
-  const diffusion = (neighborMoisture - cell.moisture) * moistureSpread;
-  const evaporation =
-    cell.moisture *
-    moistureDecay *
-    Math.max(0.12, 1 - cell.geology * moistureRetentionFromGeology);
-  const vegetationConsumption = cell.vegetation * vegetationMoistureConsumption * cell.moisture;
-
-  return clamp01(cell.moisture + sourceGain + diffusion - evaporation - vegetationConsumption);
+  const consumption = cell.vegetation * vegetationMoistureConsumption * cell.moisture;
+  return clamp01(cell.moisture + sourceGain + diffusion * moistureSpread - evaporation - consumption);
 }
 
 export function updateVegetation(
@@ -176,9 +180,8 @@ export function updateFertility(
   return clamp01(cell.fertility + recovery - erosion - leaching - waterlogging + baseRecovery);
 }
 
-function advectClouds(cells: Cell[], windSpeed: number) {
-  const cover = Float64Array.from(cells, c => c.cloudCover);
-  if (windSpeed <= 0) return cover;
+function advect(cells: Cell[], field: Float64Array, windSpeed: number) {
+  if (windSpeed <= 0) return;
   // 勾配補正で境界濃度が最大 2 倍になるため、通過面積をセルの半分以下にする。
   let steps = 1;
   for (const cell of cells) {
@@ -192,9 +195,9 @@ function advectClouds(cells: Cell[], windSpeed: number) {
     for (const { id, windInflows } of cells) {
       for (const { from, upstream, flux } of windInflows) {
         // 単調に変化する区間だけ風上側の勾配で境界濃度を補正し、数値拡散を抑える。
-        const source = cover[from];
-        const back = source - cover[upstream];
-        const forward = cover[id] - source;
+        const source = field[from];
+        const back = source - field[upstream];
+        const forward = field[id] - source;
         const slope = back * forward > 0
           ? Math.sign(forward) * Math.min(2 * Math.abs(back), Math.abs(forward), source, 1 - source)
           : 0;
@@ -203,9 +206,8 @@ function advectClouds(cells: Cell[], windSpeed: number) {
         change[id] += amount;
       }
     }
-    for (const { id, area } of cells) cover[id] = clamp01(cover[id] + change[id] / area);
+    for (const { id, area } of cells) field[id] = clamp01(field[id] + change[id] / area);
   }
-  return cover;
 }
 
 export function stepSimulation(
@@ -214,13 +216,30 @@ export function stepSimulation(
 ): Cell[] {
   const context: SimulationStepContext = { config };
 
-  const clouds = advectClouds(cells, config.windSpeed);
-  const moistureStaged = cells.map((cell) => {
-    const nextMoisture = updateMoisture(cell, cells, context);
+  const evaporation = Float64Array.from(cells, c => evaporate(c, config));
+  const vapor = Float64Array.from(cells, c => c.waterVapor + evaporation[c.id]);
+  const clouds = Float64Array.from(cells, c => c.cloudCover);
+  advect(cells, vapor, config.windSpeed);
+  advect(cells, clouds, config.windSpeed);
+
+  const moistureStaged = cells.map(cell => {
+    const { id } = cell;
+    const ground = updateMoisture(cell, cells, context, evaporation[id]);
+    // 正なら凝結、負なら雲の再蒸発。移動先の空き容量を超えない。
+    const excess = vapor[id] - config.vaporSaturation;
+    const condensed = excess > 0
+      ? Math.min(excess * config.condensationRate, 1 - clouds[id])
+      : -Math.min(-excess * config.cloudEvaporationRate, clouds[id]);
+    const cloud = clouds[id] + condensed;
+    const rain = Math.min(
+      Math.max(0, cloud - config.rainThreshold) * config.rainRate,
+      cell.terrainKind === "water" ? 1 : 1 - ground
+    );
     return {
       ...cell,
-      nextCloudCover: clouds[cell.id],
-      nextMoisture
+      nextWaterVapor: vapor[id] - condensed,
+      nextCloudCover: cloud - rain,
+      nextMoisture: cell.terrainKind === "water" ? 1 : ground + rain
     };
   });
 
@@ -235,6 +254,7 @@ export function stepSimulation(
   return vegetationStaged.map((cell) => ({
     ...cell,
     fertility: updateFertility(cell, vegetationStaged, context),
+    waterVapor: cell.nextWaterVapor,
     cloudCover: cell.nextCloudCover,
     moisture: cell.nextMoisture,
     vegetation: cell.nextVegetation

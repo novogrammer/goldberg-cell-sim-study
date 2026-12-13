@@ -10,6 +10,8 @@ export interface Cell {
   geology: number;
   area: number;
   windInflows: { from: number; upstream: number; flux: number }[];
+  waterVapor: number;
+  nextWaterVapor: number;
   cloudCover: number;
   nextCloudCover: number;
   moisture: number;
@@ -20,6 +22,11 @@ export interface Cell {
 
 export interface SimulationRuleConfig {
   windSpeed: number;
+  vaporSaturation: number;
+  condensationRate: number;
+  cloudEvaporationRate: number;
+  rainThreshold: number;
+  rainRate: number;
   waterSourceStrength: number;
   moistureSpread: number;
   moistureDecay: number;

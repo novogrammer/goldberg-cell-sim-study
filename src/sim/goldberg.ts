@@ -281,6 +281,8 @@ function createGoldbergTopology(frequency = DEFAULT_GOLDBERG_FREQUENCY): Goldber
       windInflows: [],
       cloudCover: 0,
       nextCloudCover: 0,
+      waterVapor: 0,
+      nextWaterVapor: 0,
       moisture: 0,
       nextMoisture: 0,
       vegetation: 0,
@@ -436,6 +438,7 @@ function createInitialPlanetEnvironment(
     const fertility = clamp01(
       0.46 + center.x * 0.12 - center.z * 0.08 + Math.cos(noiseSeed * 1.4) * 0.21
     );
+    const waterVapor = Math.max(terrainKind === "water" ? 0.55 : 0.15, 0.75 * cloudCover);
     const moisture = terrainKind === "water"
       ? 1
       : clamp01(0.08 + Math.max(0, SEA_LEVEL + 0.26 - elevation) * 1.6 + geology * 0.08);
@@ -453,6 +456,8 @@ function createInitialPlanetEnvironment(
       ...windGeometry(cell, cells, geometry.faces, corners),
       cloudCover,
       nextCloudCover: cloudCover,
+      waterVapor,
+      nextWaterVapor: waterVapor,
       moisture,
       nextMoisture: moisture,
       vegetation,

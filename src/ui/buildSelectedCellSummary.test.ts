@@ -18,6 +18,8 @@ function createCell(overrides: Partial<Cell>): Cell {
     windInflows: [],
     cloudCover: 0,
     nextCloudCover: 0,
+    waterVapor: 0,
+    nextWaterVapor: 0,
     moisture: 0.5,
     nextMoisture: 0.5,
     vegetation: 0.5,
@@ -39,6 +41,7 @@ describe("buildSelectedCellSummary", () => {
         vegetation: 0.678,
         fertility: 0.912,
         cloudCover: 0.786,
+        waterVapor: 0.428,
         geology: 0.234
       }),
       createCell({
@@ -60,6 +63,7 @@ describe("buildSelectedCellSummary", () => {
       fertility: "0.50 +0.41",
       elevation: "0.50",
       cloudCover: "0.79",
+      waterVapor: "0.43",
       geology: "0.23"
     });
   });
