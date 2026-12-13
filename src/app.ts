@@ -37,6 +37,7 @@ class AppController {
   private readonly elements: ReturnType<typeof createAppLayout>;
   private readonly meshData = createGoldbergMesh(DISPLAY_FREQUENCY);
   private readonly view: ReturnType<typeof createSimulationView>;
+  private windAngle = 0;
   private isDisposed = false;
 
   constructor(root: HTMLElement) {
@@ -109,9 +110,14 @@ class AppController {
     updateHud(this.elements, this.buildHudState());
   }
 
+  private step() {
+    this.windAngle = (this.windAngle + DEFAULT_RULE_CONFIG.windSpeed) % (2 * Math.PI);
+    this.syncScene(stepSimulation(this.appState.cells, DEFAULT_RULE_CONFIG));
+  }
+
   private syncScene(nextCells: AppState["cells"]) {
     this.appState.cells = nextCells;
-    this.view.syncCells(this.appState.cells);
+    this.view.syncCells(this.appState.cells, this.windAngle);
     this.refreshHud();
   }
 
@@ -146,7 +152,7 @@ class AppController {
     this.appState.selectedCellId = nextState.selectedCellId;
     this.appState.lastPaintedCellId = nextState.lastPaintedCellId;
     this.view.setSelectedCell(this.appState.selectedCellId);
-    this.view.syncCells(this.appState.cells);
+    this.view.syncCells(this.appState.cells, this.windAngle);
     this.refreshHud();
   }
 
@@ -174,9 +180,10 @@ class AppController {
         this.refreshHud();
       },
       onStep: () => {
-        this.syncScene(stepSimulation(this.appState.cells, DEFAULT_RULE_CONFIG));
+        this.step();
       },
       onRandomize: () => {
+        this.windAngle = 0;
         this.syncScene(randomizeCellState(this.meshData.cells, Math.random() * 1000));
       },
       onSetBrush: (terrainKind) => {
@@ -261,7 +268,7 @@ class AppController {
         this.appState.speed
       );
       if (nextTick !== null) {
-        this.syncScene(stepSimulation(this.appState.cells, DEFAULT_RULE_CONFIG));
+        this.step();
         this.appState.lastTick = nextTick;
       }
     }

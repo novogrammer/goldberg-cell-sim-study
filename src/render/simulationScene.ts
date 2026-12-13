@@ -29,7 +29,7 @@ export interface SimulationScene {
   readonly canvasElement: HTMLCanvasElement;
   render: () => void;
   setAnimationLoop: (callback: AnimationLoopCallback) => void;
-  updateCells: (cells: Cell[]) => void;
+  updateCells: (cells: Cell[], windAngle: number) => void;
   setAutoRotate: (enabled: boolean) => void;
   setControlsEnabled: (enabled: boolean) => void;
   getCameraPosition: () => [number, number, number];
@@ -133,7 +133,7 @@ class SimulationSceneController implements SimulationScene {
     for (const face of meshData.geometry.faces) {
       this.layouts.push(createCellVegetationLayout(face, cells[face.cellId]));
     }
-    this.updateCells(cells);
+    this.updateCells(cells, 0);
     this.resize();
   }
 
@@ -161,8 +161,8 @@ class SimulationSceneController implements SimulationScene {
     this.renderer.setAnimationLoop(callback);
   }
 
-  updateCells(cells: Cell[]) {
-    this.clouds.sync(cells);
+  updateCells(cells: Cell[], windAngle: number) {
+    this.clouds.sync(cells, windAngle);
     if (this.surface.sync(cells)) {
       this.selectionOverlay.update();
     }

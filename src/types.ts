@@ -8,7 +8,10 @@ export interface Cell {
   baseFertility: number;
   fertility: number;
   geology: number;
+  area: number;
+  windInflows: { from: number; upstream: number; flux: number }[];
   cloudCover: number;
+  nextCloudCover: number;
   moisture: number;
   nextMoisture: number;
   vegetation: number;
@@ -16,6 +19,7 @@ export interface Cell {
 }
 
 export interface SimulationRuleConfig {
+  windSpeed: number;
   waterSourceStrength: number;
   moistureSpread: number;
   moistureDecay: number;

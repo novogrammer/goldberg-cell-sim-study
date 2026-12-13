@@ -4,27 +4,28 @@ import {
 } from "three/webgpu";
 import {
   Fn, If, Loop, cameraPosition, float, frontFacing, lightPosition,
-  positionWorld, shadow, texture3D, vec3, vec4
+  positionWorld, shadow, texture3D, uniform, vec3, vec4
 } from "three/tsl";
 import { ImprovedNoise } from "three/addons/math/ImprovedNoise.js";
 import type { Cell, CellFaceGeometry } from "../types";
 import { SURFACE_RADIUS } from "./PlanetSurface";
 
-export const SIZE = 240;
+export const SIZE = 96;
+const DETAIL_SIZE = 240;
 const RADIUS = SURFACE_RADIUS * 1.13;
 const HALF_HEIGHT = 0.059;
 const OUTER = RADIUS + HALF_HEIGHT;
 const INNER = RADIUS - HALF_HEIGHT;
-const SPACING = (OUTER + 0.02) * 2 / SIZE;
+const DIAMETER = (OUTER + 0.02) * 2;
+const SPACING = DIAMETER / SIZE;
 
 // セル上空の密度を周囲へ滑らかに広げ、隣り合う雲を一つの体積にまとめる。
 export function fillCloudDensity(data: Uint8Array, faces: CellFaceGeometry[], cells: Cell[]) {
   data.fill(0);
-  const noise = new ImprovedNoise();
   const mid = (SIZE - 1) / 2;
   for (const { cellId, normal, inradius } of faces) {
     const cover = cells[cellId].cloudCover;
-    if (!cover) continue;
+    if (cover * 255 < 0.5) continue; // 8 bit で寄与がゼロになるセル
     const width = inradius * 2.5;
     const height = HALF_HEIGHT * (0.45 + 0.55 * cover);
     const extent = Math.ceil(Math.hypot(width, height) / SPACING);
@@ -47,20 +48,36 @@ export function fillCloudDensity(data: Uint8Array, faces: CellFaceGeometry[], ce
       }
     }
   }
-  // ワールド座標で細部を加える。雲量ゼロの領域にノイズだけで雲は作らない。
-  for (let i = 0; i < data.length; i++) {
-    if (!data[i]) continue;
-    const x = i % SIZE * SPACING;
-    const y = Math.floor(i / SIZE) % SIZE * SPACING;
-    const z = Math.floor(i / SIZE ** 2) * SPACING;
-    const detail = noise.noise(x * 17, y * 17, z * 17) + 0.5 * noise.noise(x * 41, y * 41, z * 41);
-    data[i] = Math.min(255, Math.max(0, data[i] * (0.48 + detail * 3.5) - 11));
+}
+
+// 細部は雲層の範囲に一度だけ生成し、風とともにサンプリング座標を回す。
+function createCloudDetail() {
+  const noise = new ImprovedNoise();
+  const data = new Uint8Array(DETAIL_SIZE ** 3);
+  const spacing = DIAMETER / DETAIL_SIZE;
+  const mid = (DETAIL_SIZE - 1) / 2;
+  for (let k = 0; k < DETAIL_SIZE; k++) {
+    const z = k * spacing;
+    for (let j = 0; j < DETAIL_SIZE; j++) {
+      const y = j * spacing;
+      const yz = (j - mid) ** 2 + (k - mid) ** 2;
+      for (let i = 0; i < DETAIL_SIZE; i++) {
+        const r = Math.sqrt((i - mid) ** 2 + yz) * spacing;
+        if (Math.abs(r - RADIUS) > HALF_HEIGHT + 2 * spacing) continue;
+        const x = i * spacing;
+        const detail = noise.noise(x * 17, y * 17, z * 17) + 0.5 * noise.noise(x * 41, y * 41, z * 41);
+        data[(k * DETAIL_SIZE + j) * DETAIL_SIZE + i] = Math.min(255, Math.max(0, 128 + detail * 96));
+      }
+    }
   }
+  return new Data3DTexture(data, DETAIL_SIZE, DETAIL_SIZE, DETAIL_SIZE);
 }
 
 export class Clouds {
   private readonly data = new Uint8Array(SIZE ** 3);
   private readonly volume = new Data3DTexture(this.data, SIZE, SIZE, SIZE);
+  private readonly detail = createCloudDetail();
+  private readonly angle = uniform(0);
   private readonly geometry = new SphereGeometry(OUTER, 96, 64);
   private readonly material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide });
   private readonly terrainShadow: Node;
@@ -70,10 +87,19 @@ export class Clouds {
   constructor(scene: Scene, sun: DirectionalLight, faces: CellFaceGeometry[]) {
     this.faces = faces;
     this.cover = new Float64Array(faces.length).fill(NaN);
-    this.volume.format = RedFormat;
-    this.volume.minFilter = this.volume.magFilter = LinearFilter;
+    for (const volume of [this.volume, this.detail]) {
+      volume.format = RedFormat;
+      volume.minFilter = volume.magFilter = LinearFilter;
+      volume.needsUpdate = true;
+    }
     const light = lightPosition(sun).normalize();
-    const density = (p: Node<"vec3">) => texture3D(this.volume, p.div(SIZE * SPACING).add(0.5), 0).r;
+    const cos = this.angle.cos(), sin = this.angle.sin();
+    const density = (p: Node<"vec3">) => {
+      const cover = texture3D(this.volume, p.div(DIAMETER).add(0.5), 0).r;
+      const q = vec3(p.x.mul(cos).sub(p.z.mul(sin)), p.y, p.x.mul(sin).add(p.z.mul(cos)));
+      const detail = texture3D(this.detail, q.div(DIAMETER).add(0.5), 0).r;
+      return cover.mul(detail.mul(9.3).sub(4.18)).sub(0.043).clamp(0, 1);
+    };
     const samples = 24;
     this.material.colorNode = Fn(() => {
       // 球の表裏で雲層の手前と奥を分担し、地表の背後は深度テストで除く。
@@ -114,7 +140,8 @@ export class Clouds {
     sun.shadow.shadowNode = (this.terrainShadow as Node<"vec3">).mul(shade.oneMinus());
   }
 
-  sync(cells: Cell[]) {
+  sync(cells: Cell[], windAngle: number) {
+    this.angle.value = windAngle;
     if (cells.every(c => this.cover[c.id] === c.cloudCover)) return;
     fillCloudDensity(this.data, this.faces, cells);
     for (const c of cells) this.cover[c.id] = c.cloudCover;
@@ -124,6 +151,7 @@ export class Clouds {
   dispose() {
     this.geometry.dispose();
     this.volume.dispose();
+    this.detail.dispose();
     this.terrainShadow.dispose();
     this.material.dispose();
   }

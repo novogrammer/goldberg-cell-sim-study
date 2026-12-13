@@ -277,7 +277,10 @@ function createGoldbergTopology(frequency = DEFAULT_GOLDBERG_FREQUENCY): Goldber
       baseFertility: 0,
       fertility: 0,
       geology: 0,
+      area: 0,
+      windInflows: [],
       cloudCover: 0,
+      nextCloudCover: 0,
       moisture: 0,
       nextMoisture: 0,
       vegetation: 0,
@@ -382,13 +385,48 @@ function cloudCoverAt({ x, y, z }: Vector3) {
   return clamp01((broad + detail * 0.18 - 0.51) * 3.7);
 }
 
+// 単位球上で面積と、Y 軸まわりの回転 1 rad あたりの流入面積を求める。
+function windGeometry(cell: Cell, cells: Cell[], faces: CellFaceGeometry[], corners: Vector3[]) {
+  const { normal, vertexIndices } = faces[cell.id];
+  const center = new Vector3(...normal);
+  let area = 0;
+  const windInflows: Cell["windInflows"] = [];
+  for (let i = 0; i < vertexIndices.length; i++) {
+    const start = vertexIndices[i];
+    const end = vertexIndices[(i + 1) % vertexIndices.length];
+    const a = corners[start], b = corners[end];
+    // 中心と辺の両端を結んだ球面三角形の立体角。
+    area += 2 * Math.atan2(center.dot(new Vector3().crossVectors(a, b)),
+      1 + center.dot(a) + a.dot(b) + b.dot(center));
+
+    // 外から見て反時計回りの輪郭では、Y が下がる辺から東向きの流れが入る。
+    const flux = a.y - b.y;
+    if (flux <= 0) continue;
+    const from = cell.neighbors.find(id => {
+      const indices = faces[id].vertexIndices;
+      return indices.includes(start) && indices.includes(end);
+    });
+    if (from === undefined) throw new Error("Cloud transport requires a shared edge.");
+    // 流出元から見て、流入先の反対方向に最も近い近傍を勾配の計算に使う。
+    const opposite = new Vector3(...faces[from].normal).multiplyScalar(2).sub(center);
+    const alignment = (id: number) => opposite.dot(new Vector3(...faces[id].normal));
+    const upstream = cells[from].neighbors.reduce((best, id) =>
+      alignment(id) > alignment(best) ? id : best
+    );
+    windInflows.push({ from, upstream, flux });
+  }
+  return { area, windInflows };
+}
+
 function createInitialPlanetEnvironment(
   cells: Cell[],
   geometry: GoldbergPolyhedronGeometry
 ): Cell[] {
+  const corners = geometry.vertices.map(v => new Vector3(...v).normalize());
   return cells.map((cell) => {
     const face = geometry.faces[cell.id];
     const center = new Vector3(...face.center).normalize();
+    const cloudCover = cloudCoverAt(center);
     const elevation = elevationAt(center);
     const terrainKind = elevation < SEA_LEVEL ? "water" : "land";
     const noiseSeed = center.x * 31.7 + center.y * 19.3 + center.z * 13.1 + cell.id * 0.37;
@@ -412,7 +450,9 @@ function createInitialPlanetEnvironment(
       baseFertility: fertility,
       fertility,
       geology,
-      cloudCover: cloudCoverAt(center),
+      ...windGeometry(cell, cells, geometry.faces, corners),
+      cloudCover,
+      nextCloudCover: cloudCover,
       moisture,
       nextMoisture: moisture,
       vegetation,

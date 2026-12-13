@@ -7,7 +7,7 @@ interface SimulationView {
   render: () => void;
   setAnimationLoop: (callback: ((time: number, frame?: XRFrame) => void) | null) => void;
   dispose: () => void;
-  syncCells: (cells: Cell[]) => void;
+  syncCells: (cells: Cell[], windAngle: number) => void;
   setAutoRotate: (enabled: boolean) => void;
   setControlsEnabled: (enabled: boolean) => void;
   setHoveredFromClientPoint: (clientX: number, clientY: number) => void;
@@ -41,8 +41,8 @@ class SimulationViewAdapter implements SimulationView {
     this.scene.dispose();
   }
 
-  syncCells(cells: Cell[]) {
-    this.scene.updateCells(cells);
+  syncCells(cells: Cell[], windAngle: number) {
+    this.scene.updateCells(cells, windAngle);
   }
 
   setAutoRotate(enabled: boolean) {

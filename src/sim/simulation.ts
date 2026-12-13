@@ -1,6 +1,7 @@
 import type { Cell, SimulationRuleConfig, SimulationStepContext } from "../types";
 
 export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
+  windSpeed: 0.008, // rad / step
   waterSourceStrength: 0.85,
   moistureSpread: 0.28,
   moistureDecay: 0.1,
@@ -175,16 +176,50 @@ export function updateFertility(
   return clamp01(cell.fertility + recovery - erosion - leaching - waterlogging + baseRecovery);
 }
 
+function advectClouds(cells: Cell[], windSpeed: number) {
+  const cover = Float64Array.from(cells, c => c.cloudCover);
+  if (windSpeed <= 0) return cover;
+  // 勾配補正で境界濃度が最大 2 倍になるため、通過面積をセルの半分以下にする。
+  let steps = 1;
+  for (const cell of cells) {
+    const flux = cell.windInflows.reduce((sum, edge) => sum + edge.flux, 0);
+    steps = Math.max(steps, Math.ceil(2 * windSpeed * flux / cell.area));
+  }
+  const angle = windSpeed / steps;
+  const change = new Float64Array(cells.length);
+  for (let i = 0; i < steps; i++) {
+    change.fill(0);
+    for (const { id, windInflows } of cells) {
+      for (const { from, upstream, flux } of windInflows) {
+        // 単調に変化する区間だけ風上側の勾配で境界濃度を補正し、数値拡散を抑える。
+        const source = cover[from];
+        const back = source - cover[upstream];
+        const forward = cover[id] - source;
+        const slope = back * forward > 0
+          ? Math.sign(forward) * Math.min(2 * Math.abs(back), Math.abs(forward), source, 1 - source)
+          : 0;
+        const amount = (source + slope) * flux * angle;
+        change[from] -= amount;
+        change[id] += amount;
+      }
+    }
+    for (const { id, area } of cells) cover[id] = clamp01(cover[id] + change[id] / area);
+  }
+  return cover;
+}
+
 export function stepSimulation(
   cells: Cell[],
   config: SimulationRuleConfig = DEFAULT_RULE_CONFIG
 ): Cell[] {
   const context: SimulationStepContext = { config };
 
+  const clouds = advectClouds(cells, config.windSpeed);
   const moistureStaged = cells.map((cell) => {
     const nextMoisture = updateMoisture(cell, cells, context);
     return {
       ...cell,
+      nextCloudCover: clouds[cell.id],
       nextMoisture
     };
   });
@@ -200,6 +235,7 @@ export function stepSimulation(
   return vegetationStaged.map((cell) => ({
     ...cell,
     fertility: updateFertility(cell, vegetationStaged, context),
+    cloudCover: cell.nextCloudCover,
     moisture: cell.nextMoisture,
     vegetation: cell.nextVegetation
   }));
