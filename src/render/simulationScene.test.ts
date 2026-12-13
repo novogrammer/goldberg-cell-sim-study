@@ -13,6 +13,9 @@ vi.mock("three/webgpu", async importOriginal => ({
     domElement = document.createElement("canvas");
     shadowMap = {};
     setPixelRatio() {}
+    getClearAlpha() { return 1; }
+    getClearColor() {}
+    setClearColor() {}
     getRenderTarget() { return null; }
     setRenderTarget() {}
     render() {}

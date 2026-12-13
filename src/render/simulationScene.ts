@@ -165,6 +165,7 @@ class SimulationSceneController implements SimulationScene {
     this.advanceCellUpdate();
     this.clouds.updateDistance(this.camera.position.length());
     this.atmosphere.update(this.renderer, this.camera.position);
+    this.clouds.renderHalfResolution(this.renderer, this.camera);
     this.renderer.render(this.scene, this.camera);
   }
 

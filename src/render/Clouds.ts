@@ -1,11 +1,12 @@
 import {
-  Data3DTexture, DoubleSide, Float32BufferAttribute, InstancedBufferGeometry,
+  BackSide, Color, Data3DTexture, DoubleSide, Float32BufferAttribute, HalfFloatType, InstancedBufferGeometry,
   LineBasicNodeMaterial, LineSegments, LinearFilter, Mesh, MeshBasicNodeMaterial,
-  RedFormat, RGFormat, SphereGeometry, type DirectionalLight, type Node, type Scene
+  NodeMaterial, RedFormat, RenderTarget, RGFormat, SphereGeometry,
+  type Camera, type DirectionalLight, type Node, type Scene, type WebGPURenderer
 } from "three/webgpu";
 import {
   Fn, If, Loop, cameraPosition, float, frontFacing, hash, instanceIndex, lightPosition,
-  positionGeometry, positionWorld, shadow, texture3D, time, uniform, varying, vec3, vec4
+  positionGeometry, positionWorld, screenUV, shadow, texture, texture3D, time, uniform, varying, vec3, vec4
 } from "three/tsl";
 import { ImprovedNoise } from "three/addons/math/ImprovedNoise.js";
 import type { Cell, CellFaceGeometry } from "../types";
@@ -145,6 +146,11 @@ export class Clouds {
   private readonly drops: ReturnType<typeof createRaindrops>;
   private readonly hasRain = uniform(false);
   private readonly layer = new Mesh(this.geometry, this.material);
+  private readonly front = new Mesh(this.geometry, new NodeMaterial());
+  private readonly back = new Mesh(this.geometry, new NodeMaterial());
+  private readonly frontTarget = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
+  private readonly backTarget = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
+  private readonly clearColor = new Color();
   private readonly terrainShadow: Node;
   private readonly cover: Float64Array;
   private readonly rainfall: Float64Array;
@@ -175,8 +181,8 @@ export class Clouds {
     const distant = cameraPosition.length().smoothstep(CLOUD_FADE_END, DROP_DISTANCE);
     const samples = 24;
     const rainSamples = 20;
-    this.material.colorNode = Fn(() => {
-      // 球の表裏で雲層の手前と奥を分担し、地表の背後は深度テストで除く。
+    const march = Fn(() => {
+      // 球の表裏で雲層の手前と奥を分担する。
       const ray = positionWorld.sub(cameraPosition).normalize().toConst();
       const closest = cameraPosition.sub(ray.mul(cameraPosition.dot(ray))).toConst();
       const r2 = closest.dot(closest);
@@ -228,8 +234,20 @@ export class Clouds {
       ));
       transmittance.mulAssign(throughRain);
       const opacity = transmittance.oneMinus();
-      return vec4(radiance.div(opacity.max(0.001)), opacity.mul(0.91).mul(distant));
-    })();
+      // 透明な部分との補間で黒い縁が出ないように、乗算済みの色を保存する。
+      return vec4(radiance, opacity);
+    });
+    this.front.name = "Clouds and rain (front)";
+    this.back.name = "Clouds and rain (back)";
+    this.back.material.side = BackSide;
+    this.front.material.fragmentNode = march();
+    this.back.material.fragmentNode = march();
+
+    // 元の解像度で球の表裏を深度テストし、地形・植生の後ろの雲を隠す。
+    const sample = frontFacing.select(
+      texture(this.frontTarget.texture, screenUV), texture(this.backTarget.texture, screenUV)
+    ).toConst();
+    this.material.colorNode = vec4(sample.rgb.div(sample.a.max(0.001)), sample.a.mul(0.91).mul(distant));
     scene.add(this.layer);
 
     this.drops = createRaindrops(light, distant, rainStrength);
@@ -243,6 +261,28 @@ export class Clouds {
       .add(density(center.sub(light.mul(0.03)))).mul(0.19).mul(distance.smoothstep(0, 0.06));
     this.terrainShadow = shadow(sun);
     sun.shadow.shadowNode = (this.terrainShadow as Node<"vec3">).mul(shade.oneMinus());
+  }
+
+  renderHalfResolution(renderer: WebGPURenderer, camera: Camera) {
+    if (!this.layer.visible) return;
+    const width = Math.ceil(renderer.domElement.width / 2);
+    const height = Math.ceil(renderer.domElement.height / 2);
+    this.frontTarget.setSize(width, height);
+    this.backTarget.setSize(width, height);
+
+    const target = renderer.getRenderTarget();
+    const alpha = renderer.getClearAlpha();
+    renderer.getClearColor(this.clearColor);
+    renderer.setClearColor(0, 0);
+    try {
+      renderer.setRenderTarget(this.backTarget);
+      renderer.render(this.back, camera);
+      renderer.setRenderTarget(this.frontTarget);
+      renderer.render(this.front, camera);
+    } finally {
+      renderer.setRenderTarget(target);
+      renderer.setClearColor(this.clearColor, alpha);
+    }
   }
 
   updateDistance(distance: number) {
@@ -265,6 +305,10 @@ export class Clouds {
   dispose() {
     this.drops.geometry.dispose();
     this.drops.material.dispose();
+    this.front.material.dispose();
+    this.back.material.dispose();
+    this.frontTarget.dispose();
+    this.backTarget.dispose();
     this.geometry.dispose();
     this.volume.dispose();
     this.detail.dispose();

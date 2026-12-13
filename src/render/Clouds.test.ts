@@ -1,5 +1,5 @@
-import { DirectionalLight, LineSegments, Mesh, Scene } from "three/webgpu";
-import { expect, it } from "vitest";
+import { DirectionalLight, LineSegments, Mesh, PerspectiveCamera, Scene, type WebGPURenderer } from "three/webgpu";
+import { expect, it, vi } from "vitest";
 import { createGoldbergMesh } from "../sim/goldberg";
 import { Clouds, createCloudSamples, fillCloudDensity, SIZE } from "./Clouds";
 
@@ -82,6 +82,45 @@ it("近景で雨脚があるときだけ雨粒を描画し、地表の深度を�
     clouds.sync(cells, 0);
     clouds.updateDistance(2.4);
     expect(drops.visible).toBe(false);
+  } finally {
+    clouds.dispose();
+    sun.dispose();
+  }
+});
+
+it("雲と雨脚の表裏だけを描画バッファの半分に縮小し、最接近時は描画しない", () => {
+  const { geometry } = createGoldbergMesh(2);
+  const scene = new Scene();
+  const sun = new DirectionalLight();
+  const clouds = new Clouds(scene, sun, geometry.faces);
+  const camera = new PerspectiveCamera();
+  const setRenderTarget = vi.fn();
+  const render = vi.fn();
+  const canvas = { width: 1600, height: 901 };
+  const renderer = {
+    domElement: canvas, setRenderTarget, render,
+    getRenderTarget: () => null, getClearAlpha: () => 1,
+    getClearColor: vi.fn(), setClearColor: vi.fn()
+  } as unknown as WebGPURenderer;
+  try {
+    clouds.updateDistance(3);
+    clouds.renderHalfResolution(renderer, camera);
+    const [back, front, original] = setRenderTarget.mock.calls.map(call => call[0]);
+    expect(back).not.toBe(front);
+    expect(original).toBeNull();
+    for (const target of [back, front]) {
+      expect(target).toMatchObject({ width: 800, height: 451 });
+    }
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(canvas).toEqual({ width: 1600, height: 901 });
+
+    canvas.width = 1024;
+    clouds.renderHalfResolution(renderer, camera);
+    expect(front.width).toBe(512);
+    expect(back.width).toBe(512);
+    clouds.updateDistance(2.4);
+    clouds.renderHalfResolution(renderer, camera);
+    expect(render).toHaveBeenCalledTimes(4);
   } finally {
     clouds.dispose();
     sun.dispose();
