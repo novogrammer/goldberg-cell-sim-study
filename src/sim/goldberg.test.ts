@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Vector3 } from "three/webgpu";
 
-import { createGoldbergMesh } from "./goldberg";
+import { createGoldbergMesh, SUN_POSITION } from "./goldberg";
 
 describe("createGoldbergMesh", () => {
   const mesh = createGoldbergMesh();
@@ -17,6 +17,16 @@ describe("createGoldbergMesh", () => {
     expect(cells.some(c => c.elevation < 0.15)).toBe(true);
     expect(cells.some(c => c.elevation >= 0.8 && c.neighbors.some(i => cells[i].elevation >= 0.8))).toBe(true);
     expect(createGoldbergMesh(10).cells.map(c => c.elevation)).toEqual(cells.map(c => c.elevation));
+  });
+
+  it("日照は描画と同じ太陽に向いたセルで強く、裏側ではゼロになる", () => {
+    const sun = new Vector3(...SUN_POSITION).normalize();
+    for (const cell of mesh.cells) {
+      const normal = new Vector3(...mesh.geometry.faces[cell.id].normal);
+      expect(cell.sunlight).toBeCloseTo(Math.max(0, normal.dot(sun)), 12);
+    }
+    expect(mesh.cells.some(c => c.sunlight > 0.9)).toBe(true);
+    expect(mesh.cells.some(c => c.sunlight === 0)).toBe(true);
   });
 
   it("全セルの雲量は再現可能で、快晴の中に隣接した雲がある", () => {

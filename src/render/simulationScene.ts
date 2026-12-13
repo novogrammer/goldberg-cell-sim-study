@@ -11,6 +11,7 @@ import {
 } from "three/webgpu";
 import { Inspector } from "three/addons/inspector/Inspector.js";
 
+import { SUN_POSITION } from "../sim/goldberg";
 import { setupAtmosphere } from "./atmosphere";
 import { Clouds } from "./Clouds";
 import { GoldbergCameraControls } from "./GoldbergCameraControls";
@@ -89,7 +90,7 @@ class SimulationSceneController implements SimulationScene {
 
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
-    this.sun.position.set(-4, 5, 4.5);
+    this.sun.position.set(...SUN_POSITION);
     this.sun.castShadow = true;
     const shadow = this.sun.shadow;
     shadow.mapSize.set(2048, 2048);

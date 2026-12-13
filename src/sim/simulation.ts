@@ -1,8 +1,11 @@
+import { SEA_LEVEL } from "./goldberg";
 import type { Cell, SimulationRuleConfig, SimulationStepContext } from "../types";
 
 export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
   windSpeed: 0.008, // rad / step
   vaporSaturation: 0.8,
+  altitudeSaturationDrop: 0.18,
+  nightEvaporationRatio: 0.2,
   condensationRate: 0.25,
   cloudEvaporationRate: 0.02,
   rainThreshold: 0.025,
@@ -68,7 +71,8 @@ function evaporate(cell: Cell, config: SimulationRuleConfig) {
     ? 1
     : Math.max(0.12, 1 - cell.geology * config.moistureRetentionFromGeology);
   const available = cell.moisture * config.moistureDecay * retention;
-  return available * (1 - cell.waterVapor) * (1 - cell.cloudCover);
+  const sunlightFactor = config.nightEvaporationRatio + (1 - config.nightEvaporationRatio) * cell.sunlight;
+  return available * sunlightFactor * (1 - cell.waterVapor) * (1 - cell.cloudCover);
 }
 
 export function updateMoisture(
@@ -225,8 +229,11 @@ export function stepSimulation(
   const moistureStaged = cells.map(cell => {
     const { id } = cell;
     const ground = updateMoisture(cell, cells, context, evaporation[id]);
+    // 水場は水面を基準にし、陸では標高が高いほど飽和水蒸気量を下げる。
+    const altitude = cell.terrainKind === "water" ? 0 : clamp01((cell.elevation - SEA_LEVEL) / (1 - SEA_LEVEL));
+    const saturation = clamp01(config.vaporSaturation - config.altitudeSaturationDrop * altitude);
     // 正なら凝結、負なら雲の再蒸発。移動先の空き容量を超えない。
-    const excess = vapor[id] - config.vaporSaturation;
+    const excess = vapor[id] - saturation;
     const condensed = excess > 0
       ? Math.min(excess * config.condensationRate, 1 - clouds[id])
       : -Math.min(-excess * config.cloudEvaporationRate, clouds[id]);

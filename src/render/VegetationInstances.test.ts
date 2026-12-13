@@ -16,6 +16,7 @@ function createCell(overrides: Partial<Cell> = {}): Cell {
     baseFertility: 0.5,
     fertility: 0.5,
     geology: 0.5,
+    sunlight: 1,
     area: 1,
     windInflows: [],
     cloudCover: 0,

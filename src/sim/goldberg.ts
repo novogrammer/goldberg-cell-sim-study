@@ -274,6 +274,7 @@ function createGoldbergTopology(frequency = DEFAULT_GOLDBERG_FREQUENCY): Goldber
       isPentagon: neighborCount === 5,
       terrainKind: "land",
       elevation: 0,
+      sunlight: 0,
       baseFertility: 0,
       fertility: 0,
       geology: 0,
@@ -366,6 +367,7 @@ function normalizedNoise(seed: number): number {
 }
 
 export const SEA_LEVEL = 0.3;
+export const SUN_POSITION = [-4, 5, 4.5] as const;
 
 // 球面上の広い起伏と小さな起伏を重ね、セル ID や経度の継ぎ目に依存させない。
 function elevationAt({ x, y, z }: Vector3) {
@@ -424,6 +426,7 @@ function createInitialPlanetEnvironment(
   cells: Cell[],
   geometry: GoldbergPolyhedronGeometry
 ): Cell[] {
+  const toSun = new Vector3(...SUN_POSITION).normalize();
   const corners = geometry.vertices.map(v => new Vector3(...v).normalize());
   return cells.map((cell) => {
     const face = geometry.faces[cell.id];
@@ -450,6 +453,7 @@ function createInitialPlanetEnvironment(
       ...cell,
       terrainKind,
       elevation,
+      sunlight: clamp01(center.dot(toSun)),
       baseFertility: fertility,
       fertility,
       geology,

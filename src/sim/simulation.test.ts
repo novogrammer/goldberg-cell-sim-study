@@ -32,6 +32,7 @@ function createCell(
     baseFertility: fertility,
     fertility,
     geology,
+    sunlight: 1,
     area: 1,
     windInflows: [],
     cloudCover: 0,

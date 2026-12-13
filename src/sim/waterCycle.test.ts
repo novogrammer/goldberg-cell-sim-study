@@ -91,3 +91,22 @@ it.each([false, true])("乾いた大気で湖の広さに応じて風下に雨�
     c.terrainKind === "land" && geometry.faces[c.id].normal[0] > 0 && c.moisture > 0
   )).toBe(wide);
 });
+
+it.each(["land", "water"] as const)("%s は同じ水分でも日照が強いほど蒸発する", terrainKind => {
+  const vapor = (sunlight: number) => step({ terrainKind, sunlight, moisture: 1 }).waterVapor;
+  expect(vapor(0)).toBeGreaterThan(0);
+  expect(vapor(0.5)).toBeGreaterThan(vapor(0));
+  expect(vapor(1)).toBeGreaterThan(vapor(0.5));
+});
+
+it("同じ水蒸気量でも高地では凝結して雨になり、水面では湖の深さに依存しない", () => {
+  const air = { waterVapor: 0.76 };
+  const coast = step({ ...air, elevation: 0.3 });
+  const peak = step({ ...air, elevation: 1 });
+  expect(coast.cloudCover).toBe(0);
+  expect(peak.cloudCover).toBeGreaterThan(0);
+  expect(peak.moisture).toBeGreaterThan(0);
+  expect(peak.waterVapor + peak.cloudCover + peak.moisture).toBeCloseTo(0.76, 12);
+  const lake = (elevation: number) => step({ terrainKind: "water", elevation, moisture: 1, waterVapor: 0.9 });
+  expect(lake(0.05).cloudCover).toBeCloseTo(lake(0.29).cloudCover, 12);
+});

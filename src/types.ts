@@ -5,6 +5,7 @@ export interface Cell {
   isPentagon: boolean;
   terrainKind: "water" | "land";
   elevation: number;
+  sunlight: number;
   baseFertility: number;
   fertility: number;
   geology: number;
@@ -23,6 +24,8 @@ export interface Cell {
 export interface SimulationRuleConfig {
   windSpeed: number;
   vaporSaturation: number;
+  altitudeSaturationDrop: number;
+  nightEvaporationRatio: number;
   condensationRate: number;
   cloudEvaporationRate: number;
   rainThreshold: number;
