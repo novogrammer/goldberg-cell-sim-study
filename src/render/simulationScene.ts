@@ -30,7 +30,8 @@ export interface SimulationScene {
   readonly canvasElement: HTMLCanvasElement;
   render: () => void;
   setAnimationLoop: (callback: AnimationLoopCallback) => void;
-  updateCells: (cells: Cell[], windAngle: number) => void;
+  updateCells: (cells: Cell[], windAngle: number, timing?: "immediate" | "staged") => void;
+  flushCellUpdates: () => void;
   setAutoRotate: (enabled: boolean) => void;
   setControlsEnabled: (enabled: boolean) => void;
   getCameraPosition: () => [number, number, number];
@@ -61,6 +62,11 @@ class SimulationSceneController implements SimulationScene {
   private readonly selectionOverlay: SurfaceSelectionOverlay;
   private readonly surface: PlanetSurface;
   private readonly vegetationInstances: VegetationInstances;
+  private pending: {
+    cells: Cell[];
+    windAngle: number;
+    phase: "simulation" | "surface" | "vegetation" | "clouds";
+  } | null = null;
   private lastRenderTimestamp = performance.now();
 
   constructor(
@@ -155,6 +161,7 @@ class SimulationSceneController implements SimulationScene {
     const deltaSeconds = Math.min(0.05, (now - this.lastRenderTimestamp) / 1000);
     this.lastRenderTimestamp = now;
     this.controls.update(deltaSeconds);
+    this.advanceCellUpdate();
     this.clouds.updateDistance(this.camera.position.length());
     this.renderer.render(this.scene, this.camera);
   }
@@ -163,12 +170,38 @@ class SimulationSceneController implements SimulationScene {
     this.renderer.setAnimationLoop(callback);
   }
 
-  updateCells(cells: Cell[], windAngle: number) {
-    this.clouds.sync(cells, windAngle);
-    if (this.surface.sync(cells)) {
-      this.selectionOverlay.update();
+  updateCells(cells: Cell[], windAngle: number, timing: "immediate" | "staged" = "immediate") {
+    // 低 FPS で次の tick が先に来た場合は前回分を完了する。手動操作は最新状態で置き換える。
+    if (timing === "staged") this.flushCellUpdates();
+    this.pending = { cells, windAngle, phase: "simulation" };
+    if (timing === "immediate") this.flushCellUpdates();
+  }
+
+  flushCellUpdates() {
+    while (this.pending) this.advanceCellUpdate();
+  }
+
+  private advanceCellUpdate() {
+    const update = this.pending;
+    if (!update) return;
+    switch (update.phase) {
+      case "simulation":
+        // 自動ステップを計算したフレームでは描画データを更新しない。
+        update.phase = "surface";
+        break;
+      case "surface":
+        if (this.surface.sync(update.cells)) this.selectionOverlay.update();
+        update.phase = "vegetation";
+        break;
+      case "vegetation":
+        this.vegetationInstances.sync(update.cells, id => this.layouts[id], this.surface);
+        update.phase = "clouds";
+        break;
+      case "clouds":
+        this.clouds.sync(update.cells, update.windAngle);
+        this.pending = null;
+        break;
     }
-    this.vegetationInstances.sync(cells, id => this.layouts[id], this.surface);
   }
 
   setAutoRotate(enabled: boolean) {

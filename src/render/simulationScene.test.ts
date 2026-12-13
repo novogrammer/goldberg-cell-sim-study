@@ -1,0 +1,64 @@
+// @vitest-environment jsdom
+
+import { expect, it, vi } from "vitest";
+import { createGoldbergMesh } from "../sim/goldberg";
+import { Clouds } from "./Clouds";
+import { PlanetSurface } from "./PlanetSurface";
+import { VegetationInstances } from "./VegetationInstances";
+import { createSimulationScene } from "./simulationScene";
+
+vi.mock("three/webgpu", async importOriginal => ({
+  ...await importOriginal<typeof import("three/webgpu")>(),
+  WebGPURenderer: class {
+    domElement = document.createElement("canvas");
+    shadowMap = {};
+    setPixelRatio() {}
+    render() {}
+    dispose() {}
+  }
+}));
+vi.mock("three/addons/inspector/Inspector.js", () => ({ Inspector: class {} }));
+
+it("自動更新を分散し、停止時は残りを完了、手動更新時は最新の状態を即時反映する", () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  const mesh = createGoldbergMesh(2);
+  const scene = createSimulationScene(document.createElement("div"), mesh, mesh.cells);
+  try {
+    const surface = vi.spyOn(PlanetSurface.prototype, "sync");
+    const vegetation = vi.spyOn(VegetationInstances.prototype, "sync");
+    const clouds = vi.spyOn(Clouds.prototype, "sync");
+
+    scene.updateCells(mesh.cells, 1, "staged");
+    scene.render();
+    expect(surface).not.toHaveBeenCalled();
+    scene.render();
+    expect(surface).toHaveBeenCalledOnce();
+    expect(vegetation).not.toHaveBeenCalled();
+    scene.render();
+    expect(vegetation).toHaveBeenCalledOnce();
+    expect(clouds).not.toHaveBeenCalled();
+    scene.render();
+    expect(clouds).toHaveBeenCalledWith(mesh.cells, 1);
+
+    scene.updateCells(mesh.cells, 2, "staged");
+    scene.render();
+    scene.render();
+    scene.flushCellUpdates();
+    expect(surface).toHaveBeenCalledTimes(2);
+    expect(vegetation).toHaveBeenCalledTimes(2);
+    expect(clouds).toHaveBeenLastCalledWith(mesh.cells, 2);
+
+    scene.updateCells(mesh.cells, 3, "staged");
+    scene.render();
+    scene.updateCells(mesh.cells, 4, "staged");
+    expect(clouds).toHaveBeenLastCalledWith(mesh.cells, 3);
+    scene.updateCells(mesh.cells, 0);
+    expect(clouds).toHaveBeenLastCalledWith(mesh.cells, 0);
+    scene.flushCellUpdates();
+    expect(clouds).toHaveBeenCalledTimes(4);
+  } finally {
+    scene.dispose();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});

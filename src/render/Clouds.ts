@@ -24,18 +24,13 @@ const RAIN_THRESHOLD = 0.004;
 const DIAMETER = (OUTER + 0.02) * 2;
 const SPACING = DIAMETER / SIZE;
 
-// セル上空の密度を周囲へ滑らかに広げ、隣り合う雲を一つの体積にまとめる。
-export function fillCloudDensity(data: Uint8Array, faces: CellFaceGeometry[], cells: Cell[]) {
-  data.fill(0);
+// 固定メッシュで各セルの雲が最大まで広がる範囲と、各点の距離を一度だけ求める。
+export function createCloudSamples(faces: CellFaceGeometry[]) {
   const mid = (SIZE - 1) / 2;
-  for (const { cellId, normal, inradius } of faces) {
-    const cover = cells[cellId].cloudCover;
-    if (cover * 255 < 0.5) continue; // 8 bit で寄与がゼロになるセル
-    // 弱い雨は透過させ、通常の強い雨から徐々に上限へ近づける。
-    const rain = Math.max(0, Math.min(1, (cells[cellId].rainfall - RAIN_THRESHOLD) / 0.013));
+  return faces.map(({ cellId, normal, inradius }) => {
+    const samples: number[] = [];
     const width = inradius * 2.5;
-    const height = HALF_HEIGHT * (0.45 + 0.55 * cover);
-    const extent = Math.ceil(Math.hypot(width, height) / SPACING);
+    const extent = Math.ceil(Math.hypot(width, HALF_HEIGHT) / SPACING);
     const [cx, cy, cz] = normal.map(n => Math.round(mid + n * RADIUS / SPACING));
     for (let k = Math.max(0, cz - extent); k <= Math.min(SIZE - 1, cz + extent); k++) {
       const z = (k - mid) * SPACING;
@@ -44,18 +39,36 @@ export function fillCloudDensity(data: Uint8Array, faces: CellFaceGeometry[], ce
         for (let i = Math.max(0, cx - extent); i <= Math.min(SIZE - 1, cx + extent); i++) {
           const x = (i - mid) * SPACING;
           const r = Math.sqrt(x * x + y * y + z * z);
-          if (Math.abs(r - RADIUS) >= height) continue;
+          if (Math.abs(r - RADIUS) >= HALF_HEIGHT) continue;
           const dot = (x * normal[0] + y * normal[1] + z * normal[2]) / r;
           const distanceSq = 2 * RADIUS ** 2 * (1 - dot);
-          const weight = 1 - distanceSq / (width * width) - ((r - RADIUS) / height) ** 2;
-          if (weight <= 0) continue;
-          // R は雲密度、G は同じ位置で補間した雨脚の強さ。
+          const horizontal = 1 - distanceSq / (width * width);
+          const offset = r - RADIUS;
+          if (horizontal <= (offset / HALF_HEIGHT) ** 2) continue;
           const index = ((k * SIZE + j) * SIZE + i) * 2;
-          const scale = 255 * weight ** 2;
-          data[index] = Math.min(255, data[index] + Math.round(scale * cover));
-          data[index + 1] = Math.min(255, data[index + 1] + Math.round(scale * rain ** 2));
+          samples.push(index, horizontal, offset);
         }
       }
+    }
+    return { cellId, samples: new Float64Array(samples) };
+  });
+}
+
+export function fillCloudDensity(data: Uint8Array, points: ReturnType<typeof createCloudSamples>, cells: Cell[]) {
+  data.fill(0);
+  for (const { cellId, samples } of points) {
+    const { cloudCover: cover, rainfall } = cells[cellId];
+    if (cover * 255 < 0.5) continue;
+    const rain = Math.max(0, Math.min(1, (rainfall - RAIN_THRESHOLD) / 0.013));
+    const height = HALF_HEIGHT * (0.45 + 0.55 * cover);
+    for (let i = 0; i < samples.length; i += 3) {
+      const weight = samples[i + 1] - (samples[i + 2] / height) ** 2;
+      if (weight <= 0) continue;
+      // R は雲密度、G は同じ位置で補間した雨脚の強さ。
+      const index = samples[i];
+      const scale = 255 * weight ** 2;
+      data[index] = Math.min(255, data[index] + Math.round(scale * cover));
+      data[index + 1] = Math.min(255, data[index + 1] + Math.round(scale * rain ** 2));
     }
   }
 }
@@ -135,10 +148,10 @@ export class Clouds {
   private readonly terrainShadow: Node;
   private readonly cover: Float64Array;
   private readonly rainfall: Float64Array;
-  private readonly faces: CellFaceGeometry[];
+  private readonly points: ReturnType<typeof createCloudSamples>;
 
   constructor(scene: Scene, sun: DirectionalLight, faces: CellFaceGeometry[]) {
-    this.faces = faces;
+    this.points = createCloudSamples(faces);
     this.cover = new Float64Array(faces.length).fill(NaN);
     this.rainfall = new Float64Array(faces.length);
     this.volume.format = RGFormat;
@@ -241,7 +254,7 @@ export class Clouds {
     this.angle.value = windAngle;
     if (cells.every(c => this.cover[c.id] === c.cloudCover && this.rainfall[c.id] === c.rainfall)) return;
     this.hasRain.value = cells.some(c => c.rainfall > RAIN_THRESHOLD && c.cloudCover > 0);
-    fillCloudDensity(this.data, this.faces, cells);
+    fillCloudDensity(this.data, this.points, cells);
     for (const c of cells) {
       this.cover[c.id] = c.cloudCover;
       this.rainfall[c.id] = c.rainfall;

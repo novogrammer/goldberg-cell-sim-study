@@ -20,9 +20,8 @@ interface VegetationIndicatorState {
 
 export interface CellVegetationLayout {
   cellScale: number;
-  rotation: Quaternion;
   sizeUnit: number;
-  center: Vector3;
+  slots: { direction: Vector3; rotation: Quaternion }[];
 }
 
 const PENTAGON_SCALE = 0.9;
@@ -36,15 +35,8 @@ const TREE_SURFACE_ANCHOR = 0.24;
 const WEED_PHASE_STEP = Math.PI * (3 - Math.sqrt(5));
 const WEED_LAYOUT_ROTATION = Math.PI / 18;
 const localUp = new Vector3(0, 1, 0);
-const tempPosition = new Vector3();
 const tempScale = new Vector3();
 const tempWorldPosition = new Vector3();
-const tempCellNormal = new Vector3();
-const tempSurfaceNormal = new Vector3();
-const tempSurfaceCorrection = new Quaternion();
-const tempWorldQuaternion = new Quaternion();
-const tempLocalQuaternion = new Quaternion();
-const tempEuler = new Euler();
 const tempMatrix = new Matrix4();
 const TREE_LAYOUTS: ReadonlyArray<{ x: number; z: number }> = [
   { x: 0, z: 0 },
@@ -86,6 +78,14 @@ const WEED_LAYOUTS: ReadonlyArray<{ x: number; z: number }> = [
 
 export const TREE_INSTANCE_COUNT = TREE_LAYOUTS.length;
 export const WEED_INSTANCE_COUNT = WEED_LAYOUTS.length;
+
+const vegetationSlots = [...TREE_LAYOUTS, ...WEED_LAYOUTS].map(({ x, z }, slot) => {
+  const yaw = Math.atan2(x, z);
+  const weed = slot - TREE_INSTANCE_COUNT;
+  const lean = weed < 0 ? 0 : 0.26 + (weed % 9) * 0.06;
+  const local = new Quaternion().setFromEuler(new Euler(Math.cos(yaw) * lean, yaw, -Math.sin(yaw) * lean));
+  return { x, z, local };
+});
 
 interface VegetationSizeMetrics {
   baseHeight: number;
@@ -135,42 +135,39 @@ export function createCellVegetationLayout(
 ): CellVegetationLayout {
   const normal = new Vector3(...face.normal).normalize();
 
-  return {
-    cellScale: cell.isPentagon ? PENTAGON_SCALE : 1,
-    rotation: new Quaternion().setFromUnitVectors(localUp, normal),
-    sizeUnit: getVegetationSizeMetrics(face).layoutScale / 0.92,
-    center: new Vector3(...face.center)
-  };
+  const cellScale = cell.isPentagon ? PENTAGON_SCALE : 1;
+  const sizeUnit = getVegetationSizeMetrics(face).layoutScale / 0.92;
+  const center = new Vector3(...face.center);
+  const rotation = new Quaternion().setFromUnitVectors(localUp, normal);
+  const cellNormal = localUp.clone().applyQuaternion(rotation);
+  const layoutScale = sizeUnit * 1.18;
+
+  // 根元の方向と傾きは固定。標高編集時も半径だけを地表から取り直す。
+  const slots = vegetationSlots.map(({ x, z, local }) => {
+    const direction = new Vector3(x * layoutScale * VEGETATION_SPREAD, 0, z * layoutScale * VEGETATION_SPREAD)
+      .multiplyScalar(cellScale).applyQuaternion(rotation).add(center).normalize();
+    const orientation = new Quaternion().setFromUnitVectors(cellNormal, direction).multiply(rotation).multiply(local);
+    return { direction, rotation: orientation };
+  });
+  return { cellScale, sizeUnit, slots };
 }
 
 function setInstanceTransform(
   mesh: InstancedMesh,
   index: number,
   layout: CellVegetationLayout,
-  localPosition: Vector3,
-  localRotation: Quaternion,
+  offset: number,
   localScale: Vector3,
   tint: Color,
   slot: number,
   cellId: number,
   surface: Pick<PlanetSurface, "vegetationRadius">
 ) {
-  const normalOffset = localPosition.y * layout.cellScale;
-  tempCellNormal.copy(localUp).applyQuaternion(layout.rotation);
-  tempWorldPosition
-    .set(localPosition.x, 0, localPosition.z)
-    .multiplyScalar(layout.cellScale)
-    .applyQuaternion(layout.rotation);
-  tempSurfaceNormal.copy(tempWorldPosition).add(layout.center).normalize();
-  const radius = surface.vegetationRadius(cellId, slot, tempSurfaceNormal);
-  tempWorldPosition.copy(tempSurfaceNormal).multiplyScalar(radius + normalOffset);
-  tempSurfaceCorrection.setFromUnitVectors(tempCellNormal, tempSurfaceNormal);
-  tempWorldQuaternion
-    .copy(tempSurfaceCorrection)
-    .multiply(layout.rotation)
-    .multiply(localRotation);
+  const { direction, rotation } = layout.slots[slot];
+  const radius = surface.vegetationRadius(cellId, slot, direction);
+  tempWorldPosition.copy(direction).multiplyScalar(radius + offset * layout.cellScale);
   tempScale.copy(localScale).multiplyScalar(layout.cellScale);
-  tempMatrix.compose(tempWorldPosition, tempWorldQuaternion, tempScale);
+  tempMatrix.compose(tempWorldPosition, rotation, tempScale);
   mesh.setMatrixAt(index, tempMatrix);
   mesh.setColorAt(index, tint);
 }
@@ -197,7 +194,6 @@ export function syncPackedVegetationInstances(
     const treeBaseRadius = layout.sizeUnit * 0.22;
     const weedBaseHeight = layout.sizeUnit * 0.62;
     const weedBaseRadius = layout.sizeUnit * 0.05;
-    const layoutScale = layout.sizeUnit * 1.18;
 
     for (let index = 0; index < TREE_INSTANCE_COUNT; index += 1) {
       const isVisible =
@@ -207,25 +203,15 @@ export function syncPackedVegetationInstances(
         continue;
       }
 
-      const treeLayout = TREE_LAYOUTS[index];
       const height = treeBaseHeight * state.heightScale * (1 - index * 0.08);
       const radius = treeBaseRadius * state.radiusScale * (1 - index * 0.06);
-      const yaw = Math.atan2(treeLayout.x, treeLayout.z);
-
-      tempPosition.set(
-        treeLayout.x * layoutScale * VEGETATION_SPREAD,
-        height * TREE_SURFACE_ANCHOR,
-        treeLayout.z * layoutScale * VEGETATION_SPREAD
-      );
-      tempLocalQuaternion.setFromEuler(tempEuler.set(0, yaw, 0));
       tempScale.set(radius, height, radius);
 
       setInstanceTransform(
         treeMesh,
         treePackedIndex,
         layout,
-        tempPosition,
-        tempLocalQuaternion,
+        height * TREE_SURFACE_ANCHOR,
         tempScale,
         state.tint,
         index,
@@ -247,29 +233,16 @@ export function syncPackedVegetationInstances(
         continue;
       }
 
-      const weedLayout = WEED_LAYOUTS[index];
       const variationIndex = index % 9;
       const height = weedBaseHeight * state.heightScale * (1 - variationIndex * 0.035);
       const radius = weedBaseRadius * state.radiusScale * (1 - variationIndex * 0.03);
-      const yaw = Math.atan2(weedLayout.x, weedLayout.z);
-      const lean = 0.26 + variationIndex * 0.06;
-
-      tempPosition.set(
-        weedLayout.x * layoutScale * VEGETATION_SPREAD,
-        0,
-        weedLayout.z * layoutScale * VEGETATION_SPREAD
-      );
-      tempLocalQuaternion.setFromEuler(
-        tempEuler.set(Math.cos(yaw) * lean, yaw, -Math.sin(yaw) * lean)
-      );
       tempScale.set(radius * 2, height, radius * 0.9);
 
       setInstanceTransform(
         weedMesh,
         weedPackedIndex,
         layout,
-        tempPosition,
-        tempLocalQuaternion,
+        0,
         tempScale,
         state.tint,
         TREE_INSTANCE_COUNT + index,

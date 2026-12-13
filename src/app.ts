@@ -110,18 +110,19 @@ class AppController {
     updateHud(this.elements, this.buildHudState());
   }
 
-  private step() {
+  private step(timing: "immediate" | "staged") {
     this.windAngle = (this.windAngle + DEFAULT_RULE_CONFIG.windSpeed) % (2 * Math.PI);
-    this.syncScene(stepSimulation(this.appState.cells, DEFAULT_RULE_CONFIG));
+    this.syncScene(stepSimulation(this.appState.cells, DEFAULT_RULE_CONFIG), timing);
   }
 
-  private syncScene(nextCells: AppState["cells"]) {
+  private syncScene(nextCells: AppState["cells"], timing: "immediate" | "staged" = "immediate") {
     this.appState.cells = nextCells;
-    this.view.syncCells(this.appState.cells, this.windAngle);
+    this.view.syncCells(this.appState.cells, this.windAngle, timing);
     this.refreshHud();
   }
 
   private setPaintMode(enabled: boolean) {
+    if (enabled) this.view.flushCellUpdates();
     this.appState.isPaintMode = enabled;
     this.appState.pausedByPaint = enabled;
     this.appState.lastPaintedCellId = null;
@@ -169,6 +170,7 @@ class AppController {
       getIsPaintMode: () => this.appState.isPaintMode,
       onTogglePlay: () => {
         this.appState.pausedByUser = !this.appState.pausedByUser;
+        if (this.appState.pausedByUser) this.view.flushCellUpdates();
         this.refreshHud();
       },
       onSetMode: (mode) => {
@@ -180,7 +182,7 @@ class AppController {
         this.refreshHud();
       },
       onStep: () => {
-        this.step();
+        this.step("immediate");
       },
       onRandomize: () => {
         this.windAngle = 0;
@@ -268,7 +270,7 @@ class AppController {
         this.appState.speed
       );
       if (nextTick !== null) {
-        this.step();
+        this.step("staged");
         this.appState.lastTick = nextTick;
       }
     }

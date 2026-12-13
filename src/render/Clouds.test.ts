@@ -1,39 +1,41 @@
 import { DirectionalLight, LineSegments, Mesh, Scene } from "three/webgpu";
 import { expect, it } from "vitest";
 import { createGoldbergMesh } from "../sim/goldberg";
-import { Clouds, fillCloudDensity, SIZE } from "./Clouds";
+import { Clouds, createCloudSamples, fillCloudDensity, SIZE } from "./Clouds";
 
 it("五角形と隣接セルの雲が重なる場所では両方の雲量が密度に反映される", () => {
   const { cells, geometry } = createGoldbergMesh(10);
+  const points = createCloudSamples(geometry.faces);
   for (const cell of cells) cell.cloudCover = 0;
   const a = cells.find(cell => cell.isPentagon)!;
   const b = cells[a.neighbors[0]];
   const data = new Uint8Array(SIZE ** 3 * 2);
   a.cloudCover = 0.4;
-  fillCloudDensity(data, geometry.faces, cells);
+  fillCloudDensity(data, points, cells);
   const first = data.slice();
   a.cloudCover = 0;
   b.cloudCover = 0.4;
-  fillCloudDensity(data, geometry.faces, cells);
+  fillCloudDensity(data, points, cells);
   const shared = data.findIndex((value, i) => value > 10 && first[i] > 10);
   expect(shared).toBeGreaterThanOrEqual(0);
   const second = data[shared];
   a.cloudCover = 0.4;
-  fillCloudDensity(data, geometry.faces, cells);
+  fillCloudDensity(data, points, cells);
   expect(data[shared]).toBeGreaterThan(Math.max(first[shared], second));
 
   a.cloudCover = b.cloudCover = 0;
-  fillCloudDensity(data, geometry.faces, cells);
+  fillCloudDensity(data, points, cells);
   expect(data.findIndex(value => value > 0)).toBe(-1);
 });
 
 it("同じ雲量でも微雨は透過し、降雨が強いほど雨脚が濃くなる", () => {
   const { cells, geometry } = createGoldbergMesh(10);
+  const points = createCloudSamples(geometry.faces);
   for (const cell of cells) cell.cloudCover = 0;
   const cell = cells[0];
   cell.cloudCover = 0.5;
   const data = new Uint8Array(SIZE ** 3 * 2);
-  fillCloudDensity(data, geometry.faces, cells);
+  fillCloudDensity(data, points, cells);
   let center = 0;
   for (let i = 0; i < data.length; i += 2) {
     if (data[i] > data[center]) center = i;
@@ -42,7 +44,7 @@ it("同じ雲量でも微雨は透過し、降雨が強いほど雨脚が濃く�
   expect(cloud).toBeGreaterThan(0);
   const intensity = (rainfall: number) => {
     cell.rainfall = rainfall;
-    fillCloudDensity(data, geometry.faces, cells);
+    fillCloudDensity(data, points, cells);
     expect(data[center]).toBe(cloud);
     return data[center + 1];
   };
