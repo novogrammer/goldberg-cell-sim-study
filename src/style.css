@@ -548,7 +548,7 @@ select {
     rgba(3, 12, 20, 0.92);
 }
 
-.viewport canvas {
+.viewport > canvas {
   display: block;
   width: 100%;
   height: 100%;
