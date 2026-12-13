@@ -1,8 +1,17 @@
-import { Raycaster, Vector3 } from "three/webgpu";
+import { BufferGeometry, Raycaster, Vector3 } from "three/webgpu";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { describe, expect, it } from "vitest";
 import { createGoldbergMesh } from "../sim/goldberg";
 import { setCellTerrainKind } from "../editor/planetEditor";
 import { PlanetSurface } from "./PlanetSurface";
+
+// 位置だけを使って境界を溶接し、セル間で頂点を共有した場合の水面を復元する。
+function sharedWater(water: BufferGeometry) {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", water.attributes.position);
+  geometry.setIndex(water.index);
+  return mergeVertices(geometry);
+}
 
 describe("PlanetSurface", () => {
   it("平坦な陸と水面でも五角形・六角形の共有辺が一段低く、選択線はその上にある", () => {
@@ -29,11 +38,11 @@ describe("PlanetSurface", () => {
     surface.dispose();
   });
 
-  it("水面は五角形と六角形の辺を共有し、細分化しても穴がない", () => {
+  it("水面は五角形と六角形の境界で位置が一致し、細分化しても穴がない", () => {
     const mesh = createGoldbergMesh(3);
     const surface = new PlanetSurface(mesh);
     surface.sync(mesh.cells);
-    const geometry = surface.waterMesh.geometry;
+    const geometry = sharedWater(surface.waterMesh.geometry);
     const indices = geometry.index!.array;
     const edges = new Map<number, number>();
     for (let i = 0; i < indices.length; i++) {
@@ -47,6 +56,19 @@ describe("PlanetSurface", () => {
     surface.dispose();
   });
 
+  it("水面も陸と同じ境界で頂点を分け、セル内の面だけで法線を計算する", () => {
+    const surface = new PlanetSurface(createGoldbergMesh(2));
+    try {
+      const water = surface.waterMesh.geometry;
+      expect(water.index!.array).toEqual(surface.landMesh.geometry.index!.array);
+      const split = water.clone();
+      split.computeVertexNormals();
+      expect(water.attributes.normal.array).toEqual(split.attributes.normal.array);
+    } finally {
+      surface.dispose();
+    }
+  });
+
   it("陸の境界は位置・色・下草を揃えたまま法線を分け、セル内部では頂点を共有する", () => {
     const mesh = createGoldbergMesh(2);
     const surface = new PlanetSurface(mesh);
@@ -54,7 +76,7 @@ describe("PlanetSurface", () => {
       surface.sync(mesh.cells.map(c => ({ ...c, terrainKind: "land", elevation: 0.5 })));
       const land = surface.landMesh.geometry;
       const water = surface.waterMesh.geometry;
-      const shared = water.index!.array;
+      const shared = sharedWater(water).index!.array;
       const indices = land.index!.array;
       const owners = new Map<number, Map<number, number>>();
       for (let i = 0; i < shared.length; i++) {

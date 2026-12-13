@@ -101,11 +101,11 @@ export class PlanetSurface {
     this.elevations = new Float64Array(faces.length).fill(NaN);
     this.heights = new Float64Array(size);
     this.colors = this.directions.map(() => new Color());
-    // 三角形はセルごとに連続する。別セルで再び使う頂点だけ陸用に複製し、
+    // 三角形はセルごとに連続する。別セルで再び使う頂点だけ複製し、
     // computeVertexNormals の平均化をセル内に限定する。
     const lastCell = new Int32Array(size).fill(-1);
     const localIndex = new Uint32Array(size);
-    const landIndices = indices.map((source, i) => {
+    const splitIndices = indices.map((source, i) => {
       const cell = this.triangleCells[Math.floor(i / 3)];
       if (lastCell[source] !== cell) {
         localIndex[source] = lastCell[source] === -1 ? source : size + this.boundarySources.length;
@@ -116,18 +116,21 @@ export class PlanetSurface {
     });
     const land = this.landMesh.geometry;
     const water = this.waterMesh.geometry;
-    const landSize = size + this.boundarySources.length;
-    land.setIndex(landIndices);
-    water.setIndex(indices);
+    const vertexCount = size + this.boundarySources.length;
     for (const geometry of [land, water]) {
-      const count = geometry === land ? landSize : size;
-      geometry.setAttribute("position", new Float32BufferAttribute(count * 3, 3));
-      geometry.setAttribute("color", new Float32BufferAttribute(count * 3, 3));
+      geometry.setIndex(splitIndices);
+      geometry.setAttribute("position", new Float32BufferAttribute(vertexCount * 3, 3));
+      geometry.setAttribute("color", new Float32BufferAttribute(vertexCount * 3, 3));
     }
-    land.setAttribute("groundCover", new Float32BufferAttribute(landSize * 2, 2));
+    land.setAttribute("groundCover", new Float32BufferAttribute(vertexCount * 2, 2));
     this.directions.forEach(({ x, y, z }, i) => {
       const radius = this.baseRadii[i];
       water.attributes.position.setXYZ(i, x * radius, y * radius, z * radius);
+    });
+    // 水面の形状は固定なので、セル内の法線を初期化時に一度だけ計算する。
+    const position = water.attributes.position;
+    this.boundarySources.forEach((source, j) => {
+      position.setXYZ(size + j, position.getX(source), position.getY(source), position.getZ(source));
     });
     water.computeVertexNormals();
   }
@@ -207,7 +210,10 @@ export class PlanetSurface {
       const target = h.length + j;
       color.setXYZ(target, color.getX(source), color.getY(source), color.getZ(source));
       cover.setXY(target, cover.getX(source), cover.getY(source));
-      if (changed) position.setXYZ(target, position.getX(source), position.getY(source), position.getZ(source));
+      if (!changed) continue;
+      position.setXYZ(target, position.getX(source), position.getY(source), position.getZ(source));
+      const waterColor = water.attributes.color;
+      waterColor.setXYZ(target, waterColor.getX(source), waterColor.getY(source), waterColor.getZ(source));
     }
     cover.needsUpdate = true;
     land.attributes.color.needsUpdate = true;
