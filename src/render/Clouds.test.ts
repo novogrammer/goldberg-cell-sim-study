@@ -7,7 +7,7 @@ it("五角形と隣接セルの雲が重なる場所では両方の雲量が密�
   for (const cell of cells) cell.cloudCover = 0;
   const a = cells.find(cell => cell.isPentagon)!;
   const b = cells[a.neighbors[0]];
-  const data = new Uint8Array(SIZE ** 3);
+  const data = new Uint8Array(SIZE ** 3 * 2);
   a.cloudCover = 0.4;
   fillCloudDensity(data, geometry.faces, cells);
   const first = data.slice();
@@ -24,4 +24,30 @@ it("五角形と隣接セルの雲が重なる場所では両方の雲量が密�
   a.cloudCover = b.cloudCover = 0;
   fillCloudDensity(data, geometry.faces, cells);
   expect(data.findIndex(value => value > 0)).toBe(-1);
+});
+
+it("同じ雲量でも微雨は透過し、降雨が強いほど雨脚が濃くなる", () => {
+  const { cells, geometry } = createGoldbergMesh(10);
+  for (const cell of cells) cell.cloudCover = 0;
+  const cell = cells[0];
+  cell.cloudCover = 0.5;
+  const data = new Uint8Array(SIZE ** 3 * 2);
+  fillCloudDensity(data, geometry.faces, cells);
+  let center = 0;
+  for (let i = 0; i < data.length; i += 2) {
+    if (data[i] > data[center]) center = i;
+  }
+  const cloud = data[center];
+  expect(cloud).toBeGreaterThan(0);
+  const intensity = (rainfall: number) => {
+    cell.rainfall = rainfall;
+    fillCloudDensity(data, geometry.faces, cells);
+    expect(data[center]).toBe(cloud);
+    return data[center + 1];
+  };
+  expect(intensity(0.003)).toBe(0);
+  const medium = intensity(0.01);
+  expect(medium).toBeGreaterThan(0);
+  expect(intensity(0.017)).toBeGreaterThan(medium);
+  expect(intensity(0)).toBe(0);
 });

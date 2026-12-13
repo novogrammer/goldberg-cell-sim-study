@@ -15,6 +15,7 @@ export interface Cell {
   nextWaterVapor: number;
   cloudCover: number;
   nextCloudCover: number;
+  rainfall: number;
   moisture: number;
   nextMoisture: number;
   vegetation: number;

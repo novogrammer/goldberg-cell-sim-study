@@ -246,6 +246,7 @@ export function stepSimulation(
       ...cell,
       nextWaterVapor: vapor[id] - condensed,
       nextCloudCover: cloud - rain,
+      rainfall: rain,
       nextMoisture: cell.terrainKind === "water" ? 1 : ground + rain
     };
   });

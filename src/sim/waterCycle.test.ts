@@ -39,8 +39,10 @@ it("湿った空気で凝結し、乾いた空気で雲が再蒸発する", () =
 it("降雨は雲から陸へ移り、地表が満水なら余剰分を空に残す", () => {
   const rain = step({ waterVapor: 1, cloudCover: 1 });
   expect(rain.moisture).toBeGreaterThan(0);
+  expect(rain.rainfall).toBeCloseTo(rain.moisture, 12);
   expect(rain.cloudCover + rain.moisture).toBeCloseTo(1, 12);
   const full = step({ waterVapor: 1, cloudCover: 1, moisture: 1 });
+  expect(full.rainfall).toBe(0);
   expect(full.cloudCover).toBe(1);
   expect(full.moisture).toBe(1);
 });
@@ -109,4 +111,11 @@ it("同じ水蒸気量でも高地では凝結して雨になり、水面では�
   expect(peak.waterVapor + peak.cloudCover + peak.moisture).toBeCloseTo(0.76, 12);
   const lake = (elevation: number) => step({ terrainKind: "water", elevation, moisture: 1, waterVapor: 0.9 });
   expect(lake(0.05).cloudCover).toBeCloseTo(lake(0.29).cloudCover, 12);
+});
+
+it("降雨量は水場でも記録し、雨がやんだステップでゼロに戻す", () => {
+  const lake = step({ terrainKind: "water", moisture: 1, waterVapor: 1, cloudCover: 1 });
+  expect(lake.rainfall).toBeGreaterThan(0);
+  expect(lake.moisture).toBe(1);
+  expect(step({ rainfall: lake.rainfall }).rainfall).toBe(0);
 });

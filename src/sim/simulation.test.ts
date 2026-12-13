@@ -37,6 +37,7 @@ function createCell(
     windInflows: [],
     cloudCover: 0,
     nextCloudCover: 0,
+    rainfall: 0,
     waterVapor: 0,
     nextWaterVapor: 0,
     moisture,

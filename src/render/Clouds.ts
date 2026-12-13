@@ -1,6 +1,6 @@
 import {
   Data3DTexture, DoubleSide, LinearFilter, Mesh, MeshBasicNodeMaterial,
-  RedFormat, SphereGeometry, type DirectionalLight, type Node, type Scene
+  RedFormat, RGFormat, SphereGeometry, type DirectionalLight, type Node, type Scene
 } from "three/webgpu";
 import {
   Fn, If, Loop, cameraPosition, float, frontFacing, lightPosition,
@@ -26,6 +26,8 @@ export function fillCloudDensity(data: Uint8Array, faces: CellFaceGeometry[], ce
   for (const { cellId, normal, inradius } of faces) {
     const cover = cells[cellId].cloudCover;
     if (cover * 255 < 0.5) continue; // 8 bit で寄与がゼロになるセル
+    // 弱い雨は透過させ、通常の強い雨から徐々に上限へ近づける。
+    const rain = Math.max(0, Math.min(1, (cells[cellId].rainfall - 0.004) / 0.013));
     const width = inradius * 2.5;
     const height = HALF_HEIGHT * (0.45 + 0.55 * cover);
     const extent = Math.ceil(Math.hypot(width, height) / SPACING);
@@ -42,8 +44,11 @@ export function fillCloudDensity(data: Uint8Array, faces: CellFaceGeometry[], ce
           const distanceSq = 2 * RADIUS ** 2 * (1 - dot);
           const weight = 1 - distanceSq / (width * width) - ((r - RADIUS) / height) ** 2;
           if (weight <= 0) continue;
-          const index = (k * SIZE + j) * SIZE + i;
-          data[index] = Math.min(255, data[index] + Math.round(255 * cover * weight ** 2));
+          // R は雲密度、G は同じ位置で補間した雨脚の強さ。
+          const index = ((k * SIZE + j) * SIZE + i) * 2;
+          const scale = 255 * weight ** 2;
+          data[index] = Math.min(255, data[index] + Math.round(scale * cover));
+          data[index + 1] = Math.min(255, data[index + 1] + Math.round(scale * rain ** 2));
         }
       }
     }
@@ -77,7 +82,7 @@ function createCloudDetail() {
 }
 
 export class Clouds {
-  private readonly data = new Uint8Array(SIZE ** 3);
+  private readonly data = new Uint8Array(SIZE ** 3 * 2);
   private readonly volume = new Data3DTexture(this.data, SIZE, SIZE, SIZE);
   private readonly detail = createCloudDetail();
   private readonly angle = uniform(0);
@@ -85,26 +90,30 @@ export class Clouds {
   private readonly material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide });
   private readonly terrainShadow: Node;
   private readonly cover: Float64Array;
+  private readonly rainfall: Float64Array;
   private readonly faces: CellFaceGeometry[];
 
   constructor(scene: Scene, sun: DirectionalLight, faces: CellFaceGeometry[]) {
     this.faces = faces;
     this.cover = new Float64Array(faces.length).fill(NaN);
+    this.rainfall = new Float64Array(faces.length);
+    this.volume.format = RGFormat;
+    this.detail.format = RedFormat;
     for (const volume of [this.volume, this.detail]) {
-      volume.format = RedFormat;
       volume.minFilter = volume.magFilter = LinearFilter;
       volume.needsUpdate = true;
     }
     const light = lightPosition(sun).normalize();
     const cos = this.angle.cos(), sin = this.angle.sin();
-    const density = (p: Node<"vec3">) => {
-      const cover = texture3D(this.volume, p.div(DIAMETER).add(0.5), 0).r;
+    const weather = (p: Node<"vec3">) => texture3D(this.volume, p.div(DIAMETER).add(0.5), 0);
+    const density = (p: Node<"vec3">, cover = weather(p).r) => {
       const q = vec3(p.x.mul(cos).sub(p.z.mul(sin)), p.y, p.x.mul(sin).add(p.z.mul(cos)));
       const detail = texture3D(this.detail, q.div(DIAMETER).add(0.5), 0).r;
       const gaps = cover.smoothstep(0.15, 0.40).oneMinus().mul(0.17).add(0.035);
       return cover.mul(detail.mul(10).sub(4.62)).sub(gaps).clamp(0, 1);
     };
     const samples = 24;
+    const rainSamples = 20;
     this.material.colorNode = Fn(() => {
       // 球の表裏で雲層の手前と奥を分担し、地表の背後は深度テストで除く。
       const ray = positionWorld.sub(cameraPosition).normalize().toConst();
@@ -129,6 +138,34 @@ export class Clouds {
           transmittance.mulAssign(alpha.oneMinus());
         });
       });
+      // 雲から地表までの視線を積分する。各点の真上の雲を参照して放射状の筋を作る。
+      const ground = float(SURFACE_RADIUS ** 2).sub(r2).max(0).sqrt();
+      const cloudLevel = float(RADIUS ** 2).sub(r2).max(0).sqrt();
+      const rainStep = cloudLevel.sub(ground).div(rainSamples).toConst();
+      const rainStart = frontFacing.select(cloudLevel.negate(), ground).toConst();
+      const depth = float(0).toVar();
+      If(rainStep.greaterThan(0), () => {
+        Loop(rainSamples, ({ i }) => {
+          const p = closest.add(ray.mul(rainStart.add(rainStep.mul(float(i).add(0.5))))).toConst();
+          const above = p.normalize().mul(RADIUS).toConst();
+          const column = weather(above).toConst();
+          If(column.g.greaterThan(0), () => {
+            const streak = density(above, column.r).smoothstep(0.01, 0.26);
+            const height = p.length().sub(SURFACE_RADIUS).div(RADIUS - SURFACE_RADIUS);
+            const fade = height.smoothstep(0, 0.75).mul(height.smoothstep(0.82, 1).oneMinus());
+            depth.addAssign(column.g.mul(streak).mul(fade).mul(rainStep));
+          });
+        });
+      });
+      const daylight = positionWorld.normalize().dot(light).smoothstep(-0.25, 0.65);
+      const rainColor = vec3(0.26, 0.44, 0.63).mul(daylight.add(0.1));
+      const throughRain = depth.mul(-11).exp().toConst();
+      const mist = rainColor.mul(throughRain.oneMinus());
+      // 手前側では雲の下、裏側では雲の手前に雨を重ねる。
+      radiance.assign(frontFacing.select(
+        radiance.add(mist.mul(transmittance)), mist.add(radiance.mul(throughRain))
+      ));
+      transmittance.mulAssign(throughRain);
       const opacity = transmittance.oneMinus();
       return vec4(radiance.div(opacity.max(0.001)), opacity.mul(0.91).mul(cameraPosition.length().smoothstep(2.4, 3.9)));
     })();
@@ -146,9 +183,12 @@ export class Clouds {
 
   sync(cells: Cell[], windAngle: number) {
     this.angle.value = windAngle;
-    if (cells.every(c => this.cover[c.id] === c.cloudCover)) return;
+    if (cells.every(c => this.cover[c.id] === c.cloudCover && this.rainfall[c.id] === c.rainfall)) return;
     fillCloudDensity(this.data, this.faces, cells);
-    for (const c of cells) this.cover[c.id] = c.cloudCover;
+    for (const c of cells) {
+      this.cover[c.id] = c.cloudCover;
+      this.rainfall[c.id] = c.rainfall;
+    }
     this.volume.needsUpdate = true;
   }
 
