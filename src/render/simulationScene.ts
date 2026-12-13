@@ -12,6 +12,7 @@ import {
 import { Inspector } from "three/addons/inspector/Inspector.js";
 
 import { setupAtmosphere } from "./atmosphere";
+import { Clouds } from "./Clouds";
 import { GoldbergCameraControls } from "./GoldbergCameraControls";
 import { PlanetSurface } from "./PlanetSurface";
 import {
@@ -48,6 +49,7 @@ class SimulationSceneController implements SimulationScene {
   private readonly camera: PerspectiveCamera;
   private readonly layouts: CellVegetationLayout[] = [];
   private readonly controls: GoldbergCameraControls;
+  private readonly clouds: Clouds;
   private readonly mount: HTMLElement;
   private readonly pointer = new Vector2();
   private readonly raycaster = new Raycaster();
@@ -105,6 +107,7 @@ class SimulationSceneController implements SimulationScene {
     const ambient = new AmbientLight("#ffffff", 0.35);
     this.scene.add(this.sun, ambient);
     setupAtmosphere(this.scene, this.sun);
+    this.clouds = new Clouds(this.scene, this.sun);
 
     const group = new Group();
     this.scene.add(group);
@@ -220,6 +223,7 @@ class SimulationSceneController implements SimulationScene {
   dispose() {
     this.resizeObserver.disconnect();
     this.surface.dispose();
+    this.clouds.dispose();
     this.selectionOverlay.dispose();
     this.vegetationInstances.dispose();
     this.sun.dispose();
