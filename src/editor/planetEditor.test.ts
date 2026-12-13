@@ -14,6 +14,7 @@ function createCell(overrides: Partial<Cell>): Cell {
     baseFertility: 0.5,
     fertility: 0.5,
     geology: 0.5,
+    cloudCover: 0,
     moisture: 0.5,
     nextMoisture: 0.5,
     vegetation: 0.5,
@@ -23,6 +24,12 @@ function createCell(overrides: Partial<Cell>): Cell {
 }
 
 describe("planetEditor", () => {
+  it("地形を塗り替えても雲量を維持する", () => {
+    const lake = setCellTerrainKind([createCell({ cloudCover: 0.7 })], 0, "water");
+    expect(lake[0].cloudCover).toBe(0.7);
+    expect(setCellTerrainKind(lake, 0, "land")[0].cloudCover).toBe(0.7);
+  });
+
   it("同じ地形では標高を維持し、地形の変更時だけ水面をまたぐ", () => {
     const peak = [createCell({ elevation: 0.9 })];
     expect(setCellTerrainKind(peak, 0, "land")[0].elevation).toBe(0.9);

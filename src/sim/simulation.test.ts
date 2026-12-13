@@ -32,6 +32,7 @@ function createCell(
     baseFertility: fertility,
     fertility,
     geology,
+    cloudCover: 0,
     moisture,
     nextMoisture: moisture,
     vegetation,
@@ -90,6 +91,14 @@ describe("simulation", () => {
     );
 
     expect(next).toBe(0);
+  });
+
+  it("地表の更新で陸と水場の雲量を変えない", () => {
+    const cells = [
+      { ...createCell(0, [1], 0.2), cloudCover: 0.35 },
+      { ...createCell(1, [0], 0, false, "water"), cloudCover: 1 }
+    ];
+    expect(stepSimulation(cells).map(cell => cell.cloudCover)).toEqual([0.35, 1]);
   });
 
   it("各ステップで nextVegetation を vegetation に反映する", () => {

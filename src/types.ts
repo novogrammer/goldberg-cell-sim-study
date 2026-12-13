@@ -8,6 +8,7 @@ export interface Cell {
   baseFertility: number;
   fertility: number;
   geology: number;
+  cloudCover: number;
   moisture: number;
   nextMoisture: number;
   vegetation: number;

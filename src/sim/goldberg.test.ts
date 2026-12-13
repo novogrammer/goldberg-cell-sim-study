@@ -19,6 +19,10 @@ describe("createGoldbergMesh", () => {
     expect(createGoldbergMesh(10).cells.map(c => c.elevation)).toEqual(cells.map(c => c.elevation));
   });
 
+  it("五角形を含む全セルの雲量を 0 で初期化する", () => {
+    expect(mesh.cells.every(cell => cell.cloudCover === 0)).toBe(true);
+  });
+
   it("期待されるセル数を生成する", () => {
     expect(mesh.cells).toHaveLength(42);
     expect(mesh.geometry.faces).toHaveLength(42);

@@ -276,6 +276,7 @@ function createGoldbergTopology(frequency = DEFAULT_GOLDBERG_FREQUENCY): Goldber
       baseFertility: 0,
       fertility: 0,
       geology: 0,
+      cloudCover: 0,
       moisture: 0,
       nextMoisture: 0,
       vegetation: 0,
