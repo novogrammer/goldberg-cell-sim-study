@@ -105,6 +105,7 @@ export class PlanetSurface {
       geometry.setAttribute("position", new Float32BufferAttribute(size * 3, 3));
       geometry.setAttribute("color", new Float32BufferAttribute(size * 3, 3));
     }
+    this.landMesh.geometry.setAttribute("groundCover", new Float32BufferAttribute(size * 2, 2));
     const water = this.waterMesh.geometry;
     this.directions.forEach(({ x, y, z }, i) => {
       const radius = this.baseRadii[i];
@@ -119,6 +120,8 @@ export class PlanetSurface {
     const water = this.waterMesh.geometry;
     const h = this.heights;
     const colors = this.colors;
+    // 植生量と水分を地表色と同じ共有頂点で補間し、砂浜では下草を切る。
+    const cover = land.attributes.groundCover;
     for (const cell of cells) {
       if (this.elevations[cell.id] !== cell.elevation) {
         changed = true;
@@ -128,26 +131,43 @@ export class PlanetSurface {
         for (const neighbor of cell.neighbors) this.radii[neighbor].length = 0;
       }
       colorForCell(cell, colors[cell.id]);
+      if (cell.terrainKind === "water") cover.setXY(cell.id, 0, 0);
+      else cover.setXY(cell.id, cell.vegetation, cell.moisture);
     }
     // 異なる地形の境界を水面に固定し、内陸では周囲の標高を補間する。
     for (let i = cells.length; i < this.owners.length; i++) {
       const [a, b, c] = this.owners[i];
       const coast = (h[a] < 0) !== (h[b] < 0) || (h[a] < 0) !== (h[c] < 0);
       if (changed) h[i] = coast ? 0 : (h[a] + h[b] + h[c]) / 3;
-      if (coast) colors[i].copy(sand);
-      else colors[i].copy(colors[a]).add(colors[b]).add(colors[c]).multiplyScalar(1 / 3);
+      if (coast) {
+        colors[i].copy(sand);
+        cover.setXY(i, 0, 0);
+      } else {
+        colors[i].copy(colors[a]).add(colors[b]).add(colors[c]).multiplyScalar(1 / 3);
+        cover.setXY(i,
+          (cover.getX(a) + cover.getX(b) + cover.getX(c)) / 3,
+          (cover.getY(a) + cover.getY(b) + cover.getY(c)) / 3
+        );
+      }
     }
     for (let j = 0; j < this.midpoints.length; j++) {
       const i = this.owners.length + j;
       const [a, b, u, v] = this.midpoints[j];
       if (changed) h[i] = (h[a] + h[b]) / 2;
       colors[i].copy(colors[a]).lerp(colors[b], 0.5);
-      if (u < 0 || (h[u] < 0) !== (h[v] < 0)) continue;
+      if (u < 0 || (h[u] < 0) !== (h[v] < 0)) {
+        cover.setXY(i, (cover.getX(a) + cover.getX(b)) / 2, (cover.getY(a) + cover.getY(b)) / 2);
+        continue;
+      }
       // 高地同士の間は尾根を保ち、孤立した高地の裾はなだらかにつなぐ。
       if (changed) {
         const ridge = h[u] > 0 ? Math.min(h[u], h[v]) : (h[u] + h[v]) / 2;
         h[i] = (h[i] + ridge) / 2;
       }
+      cover.setXY(i,
+        (cover.getX(a) + cover.getX(b) + cover.getX(u) + cover.getX(v)) / 4,
+        (cover.getY(a) + cover.getY(b) + cover.getY(u) + cover.getY(v)) / 4
+      );
       colors[i].lerp(colors[u], 1 / 3).lerp(colors[v], 1 / 4);
     }
     const tint = new Color();
@@ -162,6 +182,7 @@ export class PlanetSurface {
       tint.copy(shallows).lerp(depths, 1 - Math.exp(Math.min(0, h[i]) * 75));
       water.attributes.color.setXYZ(i, tint.r * shade, tint.g * shade, tint.b * shade);
     }
+    cover.needsUpdate = true;
     land.attributes.color.needsUpdate = true;
     if (changed) {
       land.attributes.position.needsUpdate = true;

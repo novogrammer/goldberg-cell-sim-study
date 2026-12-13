@@ -1,8 +1,12 @@
 import { MeshStandardNodeMaterial, type Node } from "three/webgpu";
 import {
+  attribute,
   color,
   float,
+  mix,
   mx_fractal_noise_float,
+  mx_noise_vec3,
+  smoothstep,
   normalWorldGeometry,
   positionWorld,
   time,
@@ -20,10 +24,22 @@ export function createLandSurfaceMaterial() {
     roughness: LAND_SURFACE_ROUGHNESS,
     metalness: 0.08
   });
-  const landNoise = createLandNoise(positionWorld);
-  const landShade = landNoise.mul(0.36).add(0.96);
+  const cover = attribute("groundCover", "vec2");
+  const broad = mx_fractal_noise_float(positionWorld.mul(4.4), 4, 2.0, 0.55, 1);
+  const patch = mx_fractal_noise_float(positionWorld.mul(42), 2, 2.4, 0.5, 1);
+  const landShade = broad.mul(0.72).add(patch.mul(0.28)).mul(0.36).add(0.96);
 
-  material.colorNode = color(vec3(landShade));
+  // 草の粒が画素より小さくなる遠景では、色むらを残して細かい凹凸を弱める。
+  const grainPosition = positionWorld.mul(370);
+  const detail = smoothstep(0.45, 1.6, grainPosition.fwidth().length()).oneMinus();
+  const grain = mx_noise_vec3(grainPosition).mul(detail);
+  const density = smoothstep(0.01, 0.22, cover.x);
+  const mask = smoothstep(0.05, 0.9, density.add(patch.mul(0.85)).add(grain.x.mul(0.35))).mul(density);
+  const tint = mix(vec3(1.58, 1.30, 0.48), vec3(0.57, 1.42, 0.52), smoothstep(0.08, 0.58, cover.y));
+  const grass = tint.mul(grain.x.mul(0.66).add(patch.mul(0.37)).add(1));
+  material.colorNode = color(mix(vec3(1), grass, mask).mul(landShade));
+  const normal = normalWorldGeometry.normalize().add(grain.mul(mask.mul(0.35)));
+  material.normalNode = transformNormalToView(normal).normalize();
 
   return material;
 }
@@ -73,13 +89,6 @@ export function createWaterSurfaceMaterial() {
   material.normalNode = transformNormalToView(waveWorldNormal).normalize();
 
   return material;
-}
-
-function createLandNoise(positionNode: Node<"vec3">) {
-  const broadLandNoise = mx_fractal_noise_float(positionNode.mul(4.4), 4, 2.0, 0.55, 1);
-  const detailLandNoise = mx_fractal_noise_float(positionNode.mul(42), 3, 2.4, 0.5, 1);
-
-  return broadLandNoise.mul(0.72).add(detailLandNoise.mul(0.28));
 }
 
 function createWaterHeight(positionNode: Node<"vec3">) {

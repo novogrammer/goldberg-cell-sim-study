@@ -283,7 +283,7 @@ export function syncPackedVegetationInstances(
     // 樹冠が疎林では離れ、密林では隣の木に重なる幅まで育つ。
     const treeBaseRadius = layout.sizeUnit * (0.26 + 0.48 * canopy);
     treeTint.copy(sparseTint).lerp(forestTint, canopy);
-    const weedBaseHeight = layout.sizeUnit * 0.43;
+    const weedBaseHeight = layout.sizeUnit * 0.559;
     const weedBaseRadius = layout.sizeUnit * 0.095;
 
     for (let index = 0; index < TREE_INSTANCE_COUNT; index += 1) {

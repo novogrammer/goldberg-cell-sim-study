@@ -59,12 +59,37 @@ describe("PlanetSurface", () => {
       expect(surface.sync(cells)).toBe(false);
       reference.sync(cells);
       expect(land.attributes.color.array).not.toEqual(before);
-      for (const key of ["color", "position", "normal"]) {
+      for (const key of ["color", "groundCover", "position", "normal"]) {
         expect(land.attributes[key].array).toEqual(reference.landMesh.geometry.attributes[key].array);
       }
     } finally {
       surface.dispose();
       reference.dispose();
+    }
+  });
+
+  it("下草に植生量と水分を渡し、水場と湖岸では覆いをなくす", () => {
+    const mesh = createGoldbergMesh(2);
+    const surface = new PlanetSurface(mesh);
+    try {
+      const land = mesh.cells.map(cell => ({
+        ...cell, terrainKind: "land" as const, elevation: 0.5, vegetation: 0.25, moisture: 0.75
+      }));
+      surface.sync(land);
+      const cover = surface.landMesh.geometry.attributes.groundCover;
+      for (let i = 0; i < cover.count; i++) {
+        expect(cover.getX(i)).toBe(0.25);
+        expect(cover.getY(i)).toBe(0.75);
+      }
+      const lake = land.find(cell => cell.isPentagon)!;
+      surface.sync(setCellTerrainKind(land, lake.id, "water"));
+      expect(cover.getX(lake.id)).toBe(0);
+      for (const vertex of mesh.geometry.faces[lake.id].vertexIndices) {
+        expect(cover.getX(land.length + vertex)).toBe(0);
+      }
+      expect(cover.getX(lake.neighbors[0])).toBe(0.25);
+    } finally {
+      surface.dispose();
     }
   });
 
