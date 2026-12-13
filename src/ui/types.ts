@@ -7,6 +7,7 @@ export interface SelectedCellSummary {
   vegetation: string;
   waterAdjacency: string;
   fertility: string;
+  elevation: string;
   geology: string;
 }
 
@@ -46,6 +47,7 @@ export interface AppElements {
   vegetationStat: HTMLElement;
   waterAdjStat: HTMLElement;
   fertilityStat: HTMLElement;
+  elevationStat: HTMLElement;
   geologyStat: HTMLElement;
 }
 

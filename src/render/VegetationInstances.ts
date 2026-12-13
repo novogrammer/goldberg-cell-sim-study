@@ -7,6 +7,7 @@ import {
   MeshStandardMaterial
 } from "three/webgpu";
 
+import type { PlanetSurface } from "./PlanetSurface";
 import type { Cell } from "../types";
 import {
   TREE_INSTANCE_COUNT,
@@ -67,13 +68,15 @@ export class VegetationInstances {
 
   sync(
     cells: Cell[],
-    getLayout: (cellId: number) => CellVegetationLayout | undefined
+    getLayout: (cellId: number) => CellVegetationLayout | undefined,
+    surface: Pick<PlanetSurface, "vegetationRadius">
   ) {
     syncPackedVegetationInstances(
       this.treeMesh,
       this.weedMesh,
       cells,
       getLayout,
+      surface,
       this.weedPhaseAttribute
     );
     this.treeMesh.instanceMatrix.needsUpdate = true;

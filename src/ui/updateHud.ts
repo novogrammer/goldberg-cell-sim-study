@@ -43,6 +43,7 @@ export function updateHud(elements: AppElements, hudState: HudState) {
     elements.vegetationStat.textContent = "-";
     elements.waterAdjStat.textContent = "-";
     elements.fertilityStat.textContent = "-";
+    elements.elevationStat.textContent = "-";
     elements.geologyStat.textContent = "-";
     return;
   }
@@ -57,5 +58,6 @@ export function updateHud(elements: AppElements, hudState: HudState) {
   elements.vegetationStat.textContent = selectedCellSummary.vegetation;
   elements.waterAdjStat.textContent = selectedCellSummary.waterAdjacency;
   elements.fertilityStat.textContent = selectedCellSummary.fertility;
+  elements.elevationStat.textContent = selectedCellSummary.elevation;
   elements.geologyStat.textContent = selectedCellSummary.geology;
 }

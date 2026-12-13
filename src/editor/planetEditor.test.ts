@@ -10,6 +10,7 @@ function createCell(overrides: Partial<Cell>): Cell {
     neighborCount: 0,
     isPentagon: false,
     terrainKind: "land",
+    elevation: 0.5,
     baseFertility: 0.5,
     fertility: 0.5,
     geology: 0.5,
@@ -22,6 +23,14 @@ function createCell(overrides: Partial<Cell>): Cell {
 }
 
 describe("planetEditor", () => {
+  it("同じ地形では標高を維持し、地形の変更時だけ水面をまたぐ", () => {
+    const peak = [createCell({ elevation: 0.9 })];
+    expect(setCellTerrainKind(peak, 0, "land")[0].elevation).toBe(0.9);
+    const lake = setCellTerrainKind(peak, 0, "water");
+    expect(lake[0].elevation).toBeLessThan(0.3);
+    expect(setCellTerrainKind(lake, 0, "land")[0].elevation).toBeGreaterThan(0.3);
+  });
+
   it("water に塗ると moisture を 1 にして vegetation を 0 にする", () => {
     const cells = [
       createCell({ id: 0, terrainKind: "land", moisture: 0.2, vegetation: 0.8 }),

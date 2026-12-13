@@ -272,6 +272,7 @@ function createGoldbergTopology(frequency = DEFAULT_GOLDBERG_FREQUENCY): Goldber
       neighborCount,
       isPentagon: neighborCount === 5,
       terrainKind: "land",
+      elevation: 0,
       baseFertility: 0,
       fertility: 0,
       geology: 0,
@@ -357,18 +358,28 @@ function normalizedNoise(seed: number): number {
   return clamp01(Math.sin(seed * 12.9898) * 43758.5453 % 1 + 0.5);
 }
 
+export const SEA_LEVEL = 0.3;
+
+// 球面上の広い起伏と小さな起伏を重ね、セル ID や経度の継ぎ目に依存させない。
+function elevationAt({ x, y, z }: Vector3) {
+  return clamp01(
+    0.47 +
+    0.22 * Math.cos(4.8 * x - 1.7 * y) +
+    0.21 * Math.sin(5.1 * y + 1.9 * x - 1.4 * z) +
+    0.12 * Math.cos(8 * z + 3 * x + 4 * y) +
+    0.07 * Math.sin(13 * x - 8 * z) * Math.cos(12 * y)
+  );
+}
+
 function createInitialPlanetEnvironment(
   cells: Cell[],
   geometry: GoldbergPolyhedronGeometry
 ): Cell[] {
-  const waterPoleA = new Vector3(0.65, 0.22, 0.72).normalize();
-  const waterPoleB = new Vector3(-0.58, -0.31, 0.75).normalize();
-
   return cells.map((cell) => {
     const face = geometry.faces[cell.id];
     const center = new Vector3(...face.center).normalize();
-    const waterScore = Math.max(center.dot(waterPoleA), center.dot(waterPoleB));
-    const terrainKind = waterScore > 0.84 ? "water" : "land";
+    const elevation = elevationAt(center);
+    const terrainKind = elevation < SEA_LEVEL ? "water" : "land";
     const noiseSeed = center.x * 31.7 + center.y * 19.3 + center.z * 13.1 + cell.id * 0.37;
     const geology = clamp01(
       0.5 + center.y * 0.18 + Math.sin(noiseSeed * 1.9) * 0.24 + normalizedNoise(noiseSeed) * 0.1
@@ -378,7 +389,7 @@ function createInitialPlanetEnvironment(
     );
     const moisture = terrainKind === "water"
       ? 1
-      : clamp01(0.08 + Math.max(0, waterScore - 0.58) * 1.6 + geology * 0.08);
+      : clamp01(0.08 + Math.max(0, SEA_LEVEL + 0.26 - elevation) * 1.6 + geology * 0.08);
     const vegetation = terrainKind === "water"
       ? 0
       : clamp01(Math.max(0, moisture - 0.18) * 0.72 + fertility * 0.12 + geology * 0.06);
@@ -386,6 +397,7 @@ function createInitialPlanetEnvironment(
     return {
       ...cell,
       terrainKind,
+      elevation,
       baseFertility: fertility,
       fertility,
       geology,

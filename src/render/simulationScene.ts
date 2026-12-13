@@ -4,37 +4,24 @@ import {
   DirectionalLight,
   Group,
   PerspectiveCamera,
-  Quaternion,
   Raycaster,
   Scene,
-  SphereGeometry,
   Vector2,
-  Vector3,
   WebGPURenderer
 } from "three/webgpu";
 import { Inspector } from "three/addons/inspector/Inspector.js";
 
 import { GoldbergCameraControls } from "./GoldbergCameraControls";
-import { colorForCell } from "./cellVisualAppearance";
+import { PlanetSurface } from "./PlanetSurface";
 import {
   createCellVegetationLayout,
   type CellVegetationLayout
 } from "./cellVegetationAppearance";
-import {
-  getPackedSurfaceSphereRadius,
-  SurfaceCellInstances,
-  type SurfaceCellInstanceData
-} from "./SurfaceCellInstances";
 import { SurfaceSelectionOverlay } from "./SurfaceSelectionOverlay";
 import { VegetationInstances } from "./VegetationInstances";
 import type { Cell, GoldbergMeshData } from "../types";
 
 type AnimationLoopCallback = ((time: number, frame?: XRFrame) => void) | null;
-const SURFACE_SPHERE_RADIUS_SCALE = 2;
-
-type RenderCellVisual = SurfaceCellInstanceData & {
-  vegetationLayout: CellVegetationLayout;
-};
 
 export interface SimulationScene {
   readonly canvasElement: HTMLCanvasElement;
@@ -58,7 +45,7 @@ class SimulationSceneController implements SimulationScene {
   readonly canvasElement: HTMLCanvasElement;
 
   private readonly camera: PerspectiveCamera;
-  private readonly cellVisuals = new Map<number, RenderCellVisual>();
+  private readonly layouts: CellVegetationLayout[] = [];
   private readonly controls: GoldbergCameraControls;
   private readonly mount: HTMLElement;
   private readonly pointer = new Vector2();
@@ -67,8 +54,7 @@ class SimulationSceneController implements SimulationScene {
   private readonly resizeObserver: ResizeObserver;
   private readonly scene = new Scene();
   private readonly selectionOverlay: SurfaceSelectionOverlay;
-  private readonly surfaceCellInstances: SurfaceCellInstances;
-  private readonly surfaceSphereGeometry: SphereGeometry;
+  private readonly surface: PlanetSurface;
   private readonly vegetationInstances: VegetationInstances;
   private lastRenderTimestamp = performance.now();
 
@@ -98,72 +84,29 @@ class SimulationSceneController implements SimulationScene {
     this.resizeObserver.observe(mount);
     this.controls = new GoldbergCameraControls(this.camera);
 
-    const ambientLight = new AmbientLight("#ffffff", 1.2);
-    const directionalLight = new DirectionalLight("#d6f0ff", 2.4);
-    directionalLight.position.set(3, 2, 4);
+    const ambientLight = new AmbientLight("#e1ecff", 0.86);
+    const directionalLight = new DirectionalLight("#fff1d5", 3.3);
+    directionalLight.position.set(-4, 5, 2.5);
     this.scene.add(ambientLight, directionalLight);
 
     const group = new Group();
     this.scene.add(group);
 
-    const surfaceSphereRadius =
-      getPackedSurfaceSphereRadius(meshData) * SURFACE_SPHERE_RADIUS_SCALE;
-    this.surfaceSphereGeometry = new SphereGeometry(
-      surfaceSphereRadius,
-      16,
-      8,
-      0,
-      Math.PI * 2,
-      0,
-      Math.PI / 2
-    );
-    this.surfaceCellInstances = new SurfaceCellInstances(
-      this.surfaceSphereGeometry,
-      meshData.geometry.faces.length
-    );
+    this.surface = new PlanetSurface(meshData);
     this.vegetationInstances = new VegetationInstances(meshData.geometry.faces.length);
-    this.selectionOverlay = new SurfaceSelectionOverlay(surfaceSphereRadius);
+    this.selectionOverlay = new SurfaceSelectionOverlay(this.surface);
     group.add(
-      this.surfaceCellInstances.landMesh,
-      this.surfaceCellInstances.pickMesh,
-      this.surfaceCellInstances.waterMesh,
+      this.surface.landMesh,
+      this.surface.waterMesh,
       this.vegetationInstances.treeMesh,
       this.vegetationInstances.weedMesh,
       this.selectionOverlay.hoverMesh,
       this.selectionOverlay.selectedMesh
     );
-
     for (const face of meshData.geometry.faces) {
-      const cell = cells[face.cellId];
-      const faceNormal = new Vector3(...face.normal).normalize();
-      const vegetationLayout = createCellVegetationLayout(
-        face,
-        cell,
-        surfaceSphereRadius
-      );
-      const instanceRotation = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), faceNormal);
-      const sphereCenter = new Vector3(...face.center).add(
-        faceNormal.clone().multiplyScalar(surfaceSphereRadius)
-      );
-      const visual: RenderCellVisual = {
-        normal: faceNormal.clone(),
-        surfaceRotation: instanceRotation.clone(),
-        sphereCenter,
-        vegetationLayout
-      };
-      this.surfaceCellInstances.registerCell(face.cellId, visual);
-      this.cellVisuals.set(face.cellId, visual);
+      this.layouts.push(createCellVegetationLayout(face, cells[face.cellId]));
     }
-    this.surfaceCellInstances.syncPackedInstances(
-      cells,
-      (cellId) => this.cellVisuals.get(cellId),
-      colorForCell
-    );
-    this.vegetationInstances.sync(
-      cells,
-      (cellId) => this.cellVisuals.get(cellId)?.vegetationLayout
-    );
-    this.surfaceCellInstances.sync();
+    this.updateCells(cells);
     this.resize();
   }
 
@@ -192,16 +135,10 @@ class SimulationSceneController implements SimulationScene {
   }
 
   updateCells(cells: Cell[]) {
-    this.surfaceCellInstances.syncPackedInstances(
-      cells,
-      (cellId) => this.cellVisuals.get(cellId),
-      colorForCell
-    );
-    this.vegetationInstances.sync(
-      cells,
-      (cellId) => this.cellVisuals.get(cellId)?.vegetationLayout
-    );
-    this.surfaceCellInstances.sync();
+    if (this.surface.sync(cells)) {
+      this.selectionOverlay.update();
+    }
+    this.vegetationInstances.sync(cells, id => this.layouts[id], this.surface);
   }
 
   setAutoRotate(enabled: boolean) {
@@ -240,34 +177,27 @@ class SimulationSceneController implements SimulationScene {
 
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.camera.updateMatrixWorld();
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const intersections = this.raycaster.intersectObjects(
-      [this.surfaceCellInstances.pickMesh],
-      false
+    const [hit] = this.raycaster.intersectObjects(
+      [this.surface.landMesh, this.surface.waterMesh], false
     );
-
-    const hit = intersections[0];
-    if (!hit || typeof hit.instanceId !== "number") {
-      return null;
-    }
-
-    return this.surfaceCellInstances.pickCellId(hit.object, hit.instanceId);
+    return hit?.faceIndex == null ? null : this.surface.triangleCells[hit.faceIndex];
   }
 
   setHoveredCell(cellId: number | null) {
-    this.selectionOverlay.setHoveredCell(cellId, (id) => this.cellVisuals.get(id));
+    this.selectionOverlay.setHoveredCell(cellId);
   }
 
   setSelectedCell(cellId: number | null) {
-    this.selectionOverlay.setSelectedCell(cellId, (id) => this.cellVisuals.get(id));
+    this.selectionOverlay.setSelectedCell(cellId);
   }
 
   dispose() {
     this.resizeObserver.disconnect();
-    this.surfaceCellInstances.dispose();
+    this.surface.dispose();
     this.selectionOverlay.dispose();
     this.vegetationInstances.dispose();
-    this.surfaceSphereGeometry.dispose();
     this.renderer.dispose();
     this.mount.removeChild(this.canvasElement);
   }

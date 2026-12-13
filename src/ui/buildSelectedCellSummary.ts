@@ -34,6 +34,7 @@ export function buildSelectedCellSummary(
     vegetation: selectedCell.vegetation.toFixed(2),
     waterAdjacency: waterAdjacency.toFixed(2),
     fertility: formatFertility(selectedCell),
+    elevation: selectedCell.elevation.toFixed(2),
     geology: selectedCell.geology.toFixed(2)
   };
 }

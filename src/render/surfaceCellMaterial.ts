@@ -3,9 +3,7 @@ import {
   color,
   float,
   mx_fractal_noise_float,
-  normalLocal,
   normalWorldGeometry,
-  positionLocal,
   positionWorld,
   time,
   transformNormalToView,
@@ -18,15 +16,14 @@ const WATER_SURFACE_ROUGHNESS = 0.15;
 export function createLandSurfaceMaterial() {
   const material = new MeshStandardNodeMaterial({
     color: "#ffffff",
+    vertexColors: true,
     roughness: LAND_SURFACE_ROUGHNESS,
     metalness: 0.08
   });
   const landNoise = createLandNoise(positionWorld);
-  const landShade = landNoise.mul(0.18).add(0.92);
-  const landHeight = createLandHeight(positionWorld);
+  const landShade = landNoise.mul(0.36).add(0.96);
 
   material.colorNode = color(vec3(landShade));
-  material.positionNode = positionLocal.add(normalLocal.normalize().mul(landHeight));
 
   return material;
 }
@@ -34,11 +31,11 @@ export function createLandSurfaceMaterial() {
 export function createWaterSurfaceMaterial() {
   const material = new MeshStandardNodeMaterial({
     color: "#ffffff",
+    vertexColors: true,
     roughness: WATER_SURFACE_ROUGHNESS,
     metalness: 0.08
   });
   const baseWorldNormal = normalWorldGeometry.normalize();
-  const waveHeight = createWaterHeight(positionWorld);
   const waveShade = createWaterShade(positionWorld);
   const basisSign = baseWorldNormal.z.greaterThanEqual(0).select(float(1), float(-1));
   const basisA = float(-1).div(basisSign.add(baseWorldNormal.z));
@@ -70,10 +67,7 @@ export function createWaterSurfaceMaterial() {
     .add(baseWorldNormal.mul(localWaveNormal.z))
     .normalize();
 
-  material.colorNode = color(
-    vec3(0.12, 0.37, 0.58).mul(waveShade)
-  );
-  material.positionNode = positionLocal.add(normalLocal.normalize().mul(waveHeight));
+  material.colorNode = color(vec3(waveShade));
   material.normalNode = transformNormalToView(waveWorldNormal).normalize();
 
   return material;
@@ -81,15 +75,9 @@ export function createWaterSurfaceMaterial() {
 
 function createLandNoise(positionNode: Node<"vec3">) {
   const broadLandNoise = mx_fractal_noise_float(positionNode.mul(4.4), 4, 2.0, 0.55, 1);
-  const detailLandNoise = mx_fractal_noise_float(positionNode.mul(12.5), 3, 2.4, 0.5, 1);
+  const detailLandNoise = mx_fractal_noise_float(positionNode.mul(42), 3, 2.4, 0.5, 1);
 
   return broadLandNoise.mul(0.72).add(detailLandNoise.mul(0.28));
-}
-
-function createLandHeight(positionNode: Node<"vec3">) {
-  const landHeightNoise = mx_fractal_noise_float(positionNode.mul(20), 5, 2.0, 0.58, 1);
-
-  return landHeightNoise.mul(0.006);
 }
 
 function createWaterHeight(positionNode: Node<"vec3">) {

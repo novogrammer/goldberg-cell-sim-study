@@ -8,6 +8,7 @@ import {
   Vector3
 } from "three/webgpu";
 
+import type { PlanetSurface } from "./PlanetSurface";
 import type { Cell, CellFaceGeometry } from "../types";
 
 interface VegetationIndicatorState {
@@ -21,12 +22,9 @@ export interface CellVegetationLayout {
   cellScale: number;
   rotation: Quaternion;
   sizeUnit: number;
-  surfaceCenter: Vector3;
-  surfaceClearance: number;
-  surfaceRadius: number;
+  center: Vector3;
 }
 
-const SURFACE_CLEARANCE = 0;
 const PENTAGON_SCALE = 0.9;
 const MIN_VEGETATION_THRESHOLD = 0.01;
 const TREE_VEGETATION_THRESHOLD = 0.22;
@@ -133,8 +131,7 @@ export function getVegetationSizeMetrics(face: CellFaceGeometry): VegetationSize
 
 export function createCellVegetationLayout(
   face: CellFaceGeometry,
-  cell: Cell,
-  surfaceRadius = face.inradius * 2
+  cell: Cell
 ): CellVegetationLayout {
   const normal = new Vector3(...face.normal).normalize();
 
@@ -142,11 +139,7 @@ export function createCellVegetationLayout(
     cellScale: cell.isPentagon ? PENTAGON_SCALE : 1,
     rotation: new Quaternion().setFromUnitVectors(localUp, normal),
     sizeUnit: getVegetationSizeMetrics(face).layoutScale / 0.92,
-    surfaceCenter: new Vector3(...face.center).add(
-      normal.clone().multiplyScalar(surfaceRadius)
-    ),
-    surfaceClearance: SURFACE_CLEARANCE,
-    surfaceRadius
+    center: new Vector3(...face.center)
   };
 }
 
@@ -157,7 +150,10 @@ function setInstanceTransform(
   localPosition: Vector3,
   localRotation: Quaternion,
   localScale: Vector3,
-  tint: Color
+  tint: Color,
+  slot: number,
+  cellId: number,
+  surface: Pick<PlanetSurface, "vegetationRadius">
 ) {
   const normalOffset = localPosition.y * layout.cellScale;
   tempCellNormal.copy(localUp).applyQuaternion(layout.rotation);
@@ -165,24 +161,9 @@ function setInstanceTransform(
     .set(localPosition.x, 0, localPosition.z)
     .multiplyScalar(layout.cellScale)
     .applyQuaternion(layout.rotation);
-  const tangentDistance = tempWorldPosition.length();
-  if (tangentDistance > layout.surfaceRadius) {
-    tempWorldPosition.multiplyScalar(layout.surfaceRadius / tangentDistance);
-  }
-  const surfaceHeight = Math.sqrt(
-    Math.max(0, layout.surfaceRadius ** 2 - tempWorldPosition.lengthSq())
-  );
-  tempWorldPosition
-    .add(layout.surfaceCenter)
-    .addScaledVector(tempCellNormal, surfaceHeight);
-  tempSurfaceNormal
-    .copy(tempWorldPosition)
-    .sub(layout.surfaceCenter)
-    .normalize();
-  tempWorldPosition.addScaledVector(
-    tempSurfaceNormal,
-    layout.surfaceClearance + normalOffset
-  );
+  tempSurfaceNormal.copy(tempWorldPosition).add(layout.center).normalize();
+  const radius = surface.vegetationRadius(cellId, slot, tempSurfaceNormal);
+  tempWorldPosition.copy(tempSurfaceNormal).multiplyScalar(radius + normalOffset);
   tempSurfaceCorrection.setFromUnitVectors(tempCellNormal, tempSurfaceNormal);
   tempWorldQuaternion
     .copy(tempSurfaceCorrection)
@@ -199,6 +180,7 @@ export function syncPackedVegetationInstances(
   weedMesh: InstancedMesh,
   cells: Cell[],
   getLayout: (cellId: number) => CellVegetationLayout | undefined,
+  surface: Pick<PlanetSurface, "vegetationRadius">,
   weedPhaseAttribute?: InstancedBufferAttribute
 ) {
   let treePackedIndex = 0;
@@ -245,7 +227,10 @@ export function syncPackedVegetationInstances(
         tempPosition,
         tempLocalQuaternion,
         tempScale,
-        state.tint
+        state.tint,
+        index,
+        cell.id,
+        surface
       );
       treePackedIndex += 1;
     }
@@ -286,7 +271,10 @@ export function syncPackedVegetationInstances(
         tempPosition,
         tempLocalQuaternion,
         tempScale,
-        state.tint
+        state.tint,
+        TREE_INSTANCE_COUNT + index,
+        cell.id,
+        surface
       );
       weedPhaseAttribute?.setX(
         weedPackedIndex,

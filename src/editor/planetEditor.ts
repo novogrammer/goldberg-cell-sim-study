@@ -1,3 +1,4 @@
+import { SEA_LEVEL } from "../sim/goldberg";
 import type { Cell } from "../types";
 
 interface PlanetEditorState {
@@ -19,6 +20,9 @@ export function setCellTerrainKind(
       ? {
         ...cell,
         terrainKind,
+        elevation: cell.terrainKind === terrainKind
+          ? cell.elevation
+          : SEA_LEVEL + (terrainKind === "water" ? -0.1 : 0.1),
         moisture,
         nextMoisture: moisture,
         vegetation,

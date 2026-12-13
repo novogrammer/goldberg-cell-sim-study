@@ -1,0 +1,200 @@
+import {
+  BufferGeometry, Color, Float32BufferAttribute, Mesh, Ray, Vector3
+} from "three/webgpu";
+
+import { SEA_LEVEL } from "../sim/goldberg";
+import type { Cell, GoldbergMeshData } from "../types";
+import { colorForCell } from "./cellVisualAppearance";
+import { createLandSurfaceMaterial, createWaterSurfaceMaterial } from "./surfaceCellMaterial";
+
+const RADIUS = 1.12;
+const sand = new Color("#efd094");
+const shallows = new Color("#64dccc");
+const depths = new Color("#0b597b");
+
+function height(cell: Cell) {
+  const d = cell.elevation - SEA_LEVEL;
+  return d < 0 ? d * 0.2 : 0.005 + 0.045 * d + 0.44 * d ** 3;
+}
+
+export class PlanetSurface {
+  readonly landMesh = new Mesh(new BufferGeometry(), createLandSurfaceMaterial());
+  readonly waterMesh = new Mesh(new BufferGeometry(), createWaterSurfaceMaterial());
+  readonly triangleCells: number[] = [];
+  private readonly outlines: number[][] = [];
+  private readonly radii: number[][] = [];
+  private readonly starts: number[] = [];
+  private readonly directions: Vector3[];
+  private readonly owners: number[][];
+  private readonly midpoints: [number, number][] = [];
+  private readonly edgeCells = new Map<number, [number, number]>();
+  private readonly elevations: Float64Array;
+  private readonly heights: Float64Array;
+  private readonly colors: Color[];
+
+  constructor(mesh: GoldbergMeshData) {
+    const { vertices, faces } = mesh.geometry;
+    // 先頭はセル中心、次に共有頂点、最後に細分化で生じた辺の中点を並べる。
+    this.directions = faces.map(face => new Vector3(...face.normal));
+    this.owners = faces.map(face => [face.cellId]);
+    for (const vertex of vertices) {
+      this.directions.push(new Vector3(...vertex).normalize());
+      this.owners.push([]);
+    }
+    for (const face of faces) {
+      for (const i of face.vertexIndices) this.owners[faces.length + i].push(face.cellId);
+    }
+
+    const edges = new Map<string, number>();
+    const midpoint = (a: number, b: number) => {
+      const key = a < b ? a + ":" + b : b + ":" + a;
+      const found = edges.get(key);
+      if (found !== undefined) return found;
+      const id = this.directions.length;
+      this.directions.push(this.directions[a].clone().add(this.directions[b]).normalize());
+      this.midpoints.push([a, b]);
+      if (a >= faces.length && b >= faces.length && a < this.owners.length && b < this.owners.length) {
+        const [u, v] = this.owners[a].filter(id => this.owners[b].includes(id));
+        this.edgeCells.set(id, [u, v]);
+      }
+      edges.set(key, id);
+      return id;
+    };
+
+    const indices: number[] = [];
+    for (const { cellId, vertexIndices } of faces) {
+      this.radii.push([]);
+      this.starts.push(this.triangleCells.length);
+      const outline: number[] = [];
+      const split = (a: number, b: number, c: number, depth: number) => {
+        if (depth === 0) {
+          indices.push(a, b, c);
+          this.triangleCells.push(cellId);
+          return;
+        }
+        const ab = midpoint(a, b), bc = midpoint(b, c), ca = midpoint(c, a);
+        split(a, ab, ca, depth - 1);
+        split(ab, b, bc, depth - 1);
+        split(ca, bc, c, depth - 1);
+        split(ab, bc, ca, depth - 1);
+      };
+      for (let i = 0; i < vertexIndices.length; i++) {
+        const a = faces.length + vertexIndices[i];
+        const b = faces.length + vertexIndices[(i + 1) % vertexIndices.length];
+        split(cellId, a, b, 2);
+        const m = midpoint(a, b);
+        outline.push(a, midpoint(a, m), m, midpoint(m, b));
+      }
+      this.outlines.push(outline);
+    }
+    this.starts.push(this.triangleCells.length);
+
+    const size = this.directions.length;
+    this.elevations = new Float64Array(faces.length).fill(NaN);
+    this.heights = new Float64Array(size);
+    this.colors = this.directions.map(() => new Color());
+    for (const { geometry } of [this.landMesh, this.waterMesh]) {
+      geometry.setIndex(indices);
+      geometry.setAttribute("position", new Float32BufferAttribute(size * 3, 3));
+      geometry.setAttribute("color", new Float32BufferAttribute(size * 3, 3));
+    }
+    const water = this.waterMesh.geometry;
+    const normals = new Float32BufferAttribute(size * 3, 3);
+    this.directions.forEach(({ x, y, z }, i) => {
+      normals.setXYZ(i, x, y, z);
+      water.attributes.position.setXYZ(i, x * RADIUS, y * RADIUS, z * RADIUS);
+    });
+    water.setAttribute("normal", normals);
+  }
+
+  sync(cells: Cell[]) {
+    let changed = false;
+    const land = this.landMesh.geometry;
+    const water = this.waterMesh.geometry;
+    const h = this.heights;
+    const colors = this.colors;
+    for (const cell of cells) {
+      if (this.elevations[cell.id] !== cell.elevation) {
+        changed = true;
+        this.elevations[cell.id] = cell.elevation;
+        h[cell.id] = height(cell);
+        this.radii[cell.id].length = 0;
+        for (const neighbor of cell.neighbors) this.radii[neighbor].length = 0;
+      }
+      colors[cell.id].copy(colorForCell(cell));
+    }
+    // 異なる地形の境界を水面に固定し、内陸では周囲の標高を補間する。
+    for (let i = cells.length; i < this.owners.length; i++) {
+      const [a, b, c] = this.owners[i];
+      const coast = (h[a] < 0) !== (h[b] < 0) || (h[a] < 0) !== (h[c] < 0);
+      h[i] = coast ? 0 : (h[a] + h[b] + h[c]) / 3;
+      if (coast) colors[i].copy(sand);
+      else colors[i].copy(colors[a]).add(colors[b]).add(colors[c]).multiplyScalar(1 / 3);
+    }
+    for (let j = 0; j < this.midpoints.length; j++) {
+      const i = this.owners.length + j;
+      const [a, b] = this.midpoints[j];
+      h[i] = (h[a] + h[b]) / 2;
+      colors[i].copy(colors[a]).lerp(colors[b], 0.5);
+      const edge = this.edgeCells.get(i);
+      if (!edge) continue;
+      const [u, v] = edge;
+      if ((h[u] < 0) !== (h[v] < 0)) continue;
+      // 高地同士の間は尾根を保ち、孤立した高地の裾はなだらかにつなぐ。
+      const ridge = h[u] > 0 ? Math.min(h[u], h[v]) : (h[u] + h[v]) / 2;
+      h[i] = (h[i] + ridge) / 2;
+      colors[i].lerp(colors[u], 1 / 3).lerp(colors[v], 1 / 4);
+    }
+    const tint = new Color();
+    for (let i = 0; i < h.length; i++) {
+      const { r, g, b } = colors[i];
+      land.attributes.color.setXYZ(i, r, g, b);
+      if (!changed) continue;
+      const { x, y, z } = this.directions[i];
+      const radius = RADIUS + h[i];
+      land.attributes.position.setXYZ(i, x * radius, y * radius, z * radius);
+      tint.copy(shallows).lerp(depths, 1 - Math.exp(Math.min(0, h[i]) * 75));
+      water.attributes.color.setXYZ(i, tint.r, tint.g, tint.b);
+    }
+    land.attributes.color.needsUpdate = true;
+    if (changed) {
+      land.attributes.position.needsUpdate = true;
+      water.attributes.color.needsUpdate = true;
+      land.computeVertexNormals();
+      land.computeBoundingSphere();
+    }
+    return changed;
+  }
+
+  outline(cellId: number) {
+    return this.outlines[cellId]?.map(i =>
+      this.directions[i].clone().multiplyScalar(RADIUS + Math.max(0, this.heights[i]) + 0.002)
+    );
+  }
+
+  // 植生の根元を、所属セルの三角形だけに対して投影する。
+  vegetationRadius(cellId: number, slot: number, direction: Vector3) {
+    return this.radii[cellId][slot] ??= this.radiusAt(cellId, direction);
+  }
+
+  private radiusAt(cellId: number, direction: Vector3) {
+    const { index, attributes } = this.landMesh.geometry;
+    const indices = index!.array;
+    const ray = new Ray(new Vector3(), direction);
+    const a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
+    for (let t = this.starts[cellId]; t < this.starts[cellId + 1]; t++) {
+      a.fromBufferAttribute(attributes.position, indices[3 * t]);
+      b.fromBufferAttribute(attributes.position, indices[3 * t + 1]);
+      c.fromBufferAttribute(attributes.position, indices[3 * t + 2]);
+      if (ray.intersectTriangle(a, b, c, false, hit)) return hit.length();
+    }
+    return RADIUS + this.heights[cellId];
+  }
+
+  dispose() {
+    for (const mesh of [this.landMesh, this.waterMesh]) {
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+  }
+}

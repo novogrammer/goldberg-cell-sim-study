@@ -28,6 +28,7 @@ function createCell(
     neighborCount: neighbors.length,
     isPentagon,
     terrainKind,
+    elevation: terrainKind === "water" ? 0.2 : 0.5,
     baseFertility: fertility,
     fertility,
     geology,

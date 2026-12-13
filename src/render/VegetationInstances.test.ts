@@ -12,6 +12,7 @@ function createCell(overrides: Partial<Cell> = {}): Cell {
     neighborCount: 6,
     isPentagon: false,
     terrainKind: "land",
+    elevation: 0.5,
     baseFertility: 0.5,
     fertility: 0.5,
     geology: 0.5,
@@ -37,6 +38,8 @@ function createFace(overrides: Partial<CellFaceGeometry> = {}): CellFaceGeometry
   };
 }
 
+const surface = { vegetationRadius: () => 1.12 };
+
 describe("VegetationInstances", () => {
   it("sync で植生 instance と更新情報を反映する", () => {
     const instances = new VegetationInstances(1);
@@ -55,7 +58,7 @@ describe("VegetationInstances", () => {
     expect(instances.weedMesh.geometry.boundingBox?.min.y).toBeCloseTo(0);
     expect(instances.weedMesh.geometry.boundingBox?.max.y).toBeCloseTo(1);
 
-    instances.sync([cell], (cellId) => cellId === cell.id ? layout : undefined);
+    instances.sync([cell], (cellId) => cellId === cell.id ? layout : undefined, surface);
 
     expect(instances.treeMesh.count).toBeGreaterThan(0);
     expect(instances.weedMesh.count).toBeGreaterThan(0);
@@ -115,12 +118,12 @@ describe("VegetationInstances", () => {
     ]);
     const phaseAttribute = instances.weedMesh.geometry.getAttribute("weedPhase");
 
-    instances.sync([firstCell], (cellId) => layouts.get(cellId));
+    instances.sync([firstCell], (cellId) => layouts.get(cellId), surface);
     const firstCellWeedCount = instances.weedMesh.count;
-    instances.sync([targetCell], (cellId) => layouts.get(cellId));
+    instances.sync([targetCell], (cellId) => layouts.get(cellId), surface);
     const targetPhaseBeforePackingShift = phaseAttribute.getX(0);
 
-    instances.sync([firstCell, targetCell], (cellId) => layouts.get(cellId));
+    instances.sync([firstCell, targetCell], (cellId) => layouts.get(cellId), surface);
 
     expect(phaseAttribute.getX(firstCellWeedCount)).toBeCloseTo(
       targetPhaseBeforePackingShift

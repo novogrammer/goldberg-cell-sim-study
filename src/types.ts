@@ -4,6 +4,7 @@ export interface Cell {
   neighborCount: number;
   isPentagon: boolean;
   terrainKind: "water" | "land";
+  elevation: number;
   baseFertility: number;
   fertility: number;
   geology: number;

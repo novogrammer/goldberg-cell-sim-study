@@ -67,6 +67,7 @@ describe("updateHud", () => {
         vegetation: "0.00",
         waterAdjacency: "1.00",
         fertility: "0.50",
+        elevation: "0.20",
         geology: "0.60"
       }
     };
@@ -91,5 +92,6 @@ describe("updateHud", () => {
     expect(elements.selectedStat.textContent).toBe("cell 7");
     expect(elements.selectionStateStat.textContent).toBe("Painting cell 7");
     expect(elements.terrainStat.textContent).toBe("water");
+    expect(elements.elevationStat.textContent).toBe("0.20");
   });
 });

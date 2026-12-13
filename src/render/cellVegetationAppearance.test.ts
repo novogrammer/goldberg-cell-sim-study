@@ -26,6 +26,7 @@ function createCell(overrides: Partial<Cell> = {}): Cell {
     neighborCount: 6,
     isPentagon: false,
     terrainKind: "land",
+    elevation: 0.5,
     baseFertility: 0.5,
     fertility: 0.5,
     geology: 0.5,
@@ -54,6 +55,8 @@ function createFace(overrides: Partial<CellFaceGeometry> = {}): CellFaceGeometry
 function createVegetationTestMesh(capacity: number) {
   return new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial(), capacity);
 }
+
+const surface = { vegetationRadius: () => 1.12 };
 
 describe("cellVegetationAppearance", () => {
   it("water セルには植生オブジェクトを出さない", () => {
@@ -111,7 +114,8 @@ describe("cellVegetationAppearance", () => {
       treeMesh,
       weedMesh,
       [cell],
-      (cellId) => layouts.get(cellId)
+      (cellId) => layouts.get(cellId),
+      surface
     );
 
     expect(treeMesh.count).toBe(0);
@@ -136,7 +140,8 @@ describe("cellVegetationAppearance", () => {
       treeMesh,
       weedMesh,
       [sparseCell, denseCell],
-      (cellId) => layouts.get(cellId)
+      (cellId) => layouts.get(cellId),
+      surface
     );
 
     const sparseVisibleTreeCount = sparseCell.vegetation >= 0.22 ? sparseState.visibleTreeCount : 0;
@@ -164,7 +169,8 @@ describe("cellVegetationAppearance", () => {
       treeMesh,
       weedMesh,
       [cell],
-      () => layout
+      () => layout,
+      surface
     );
 
     const centerMatrix = new Matrix4();
@@ -182,12 +188,12 @@ describe("cellVegetationAppearance", () => {
     const centerUp = new Vector3(0, 1, 0).applyQuaternion(centerRotation).normalize();
     const offsetUp = new Vector3(0, 1, 0).applyQuaternion(offsetRotation).normalize();
 
-    expect(centerUp.dot(centerPosition.sub(layout.surfaceCenter).normalize())).toBeCloseTo(1);
-    expect(offsetUp.dot(offsetPosition.sub(layout.surfaceCenter).normalize())).toBeCloseTo(1);
+    expect(centerUp.dot(centerPosition.normalize())).toBeCloseTo(1);
+    expect(offsetUp.dot(offsetPosition.normalize())).toBeCloseTo(1);
     expect(centerUp.angleTo(offsetUp)).toBeGreaterThan(0.01);
   });
 
-  it("weed の根元を表示用のセル半球へ接地する", () => {
+  it("weed の根元を地表へ接地する", () => {
     const treeMesh = createVegetationTestMesh(TREE_INSTANCE_COUNT);
     const weedMesh = createVegetationTestMesh(WEED_INSTANCE_COUNT);
     const cell = createCell({ vegetation: 0.9 });
@@ -197,7 +203,8 @@ describe("cellVegetationAppearance", () => {
       treeMesh,
       weedMesh,
       [cell],
-      () => layout
+      () => layout,
+      surface
     );
 
     const matrix = new Matrix4();
@@ -205,8 +212,8 @@ describe("cellVegetationAppearance", () => {
     for (const index of [0, weedMesh.count - 1]) {
       weedMesh.getMatrixAt(index, matrix);
       position.setFromMatrixPosition(matrix);
-      expect(position.distanceTo(layout.surfaceCenter)).toBeCloseTo(
-        layout.surfaceRadius + layout.surfaceClearance
+      expect(position.length()).toBeCloseTo(
+        surface.vegetationRadius()
       );
     }
   });
@@ -226,7 +233,8 @@ describe("cellVegetationAppearance", () => {
       treeMesh,
       weedMesh,
       [landCell, waterCell],
-      (cellId) => layouts.get(cellId)
+      (cellId) => layouts.get(cellId),
+      surface
     );
 
     expect(treeMesh.count).toBe(landState.visibleTreeCount);

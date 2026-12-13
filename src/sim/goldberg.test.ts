@@ -7,6 +7,18 @@ describe("createGoldbergMesh", () => {
   const mesh = createGoldbergMesh();
   const denseMesh = createGoldbergMesh(3);
 
+  it("標高が水面未満のセルだけを水場にし、陸には連続した高地を作る", () => {
+    const { cells } = createGoldbergMesh(10);
+    for (const cell of cells) {
+      expect(cell.elevation).toBeGreaterThanOrEqual(0);
+      expect(cell.elevation).toBeLessThanOrEqual(1);
+      expect(cell.terrainKind).toBe(cell.elevation < 0.3 ? "water" : "land");
+    }
+    expect(cells.some(c => c.elevation < 0.15)).toBe(true);
+    expect(cells.some(c => c.elevation >= 0.8 && c.neighbors.some(i => cells[i].elevation >= 0.8))).toBe(true);
+    expect(createGoldbergMesh(10).cells.map(c => c.elevation)).toEqual(cells.map(c => c.elevation));
+  });
+
   it("期待されるセル数を生成する", () => {
     expect(mesh.cells).toHaveLength(42);
     expect(mesh.geometry.faces).toHaveLength(42);

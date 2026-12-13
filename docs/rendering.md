@@ -9,28 +9,14 @@
 - `app` からは [src/render/createSimulationView.ts](../src/render/createSimulationView.ts) の `SimulationView` として扱います。
 - HUD や mode 切り替えなどの DOM UI は `ui` 層で扱い、描画ロジックとは分離しています。
 
-## 地表セル
+## 地表と水面
 
-- 地表は「セルごとの個別メッシュ」ではなく、共通の半球ジオメトリを使った `InstancedMesh` で描画しています。
-- 地表は land 用と water 用の 2 本に分かれています。
-- land / water の 2 本に分けている理由は、roughness を材質単位で分けるためです。
-- land / water の各 `InstancedMesh` は、対応する terrain のセルだけを packed instance として保持しています。
-- 色は `setColorAt` を使って instance ごとに設定しています。
+[PlanetSurface](../src/render/PlanetSurface.ts) は地形と水面をそれぞれ 1 枚のメッシュとして生成します。各五角形・六角形を中心から扇状に分割し、各三角形をさらに 2 回細分化します。`frequency=10` では各メッシュが 48,002 頂点、96,000 三角形です。シミュレーションは 1,002 セルのままです。
 
-地表の質感は [surfaceCellMaterial.ts](../src/render/surfaceCellMaterial.ts) で設定します。土地はノイズで色と高さに変化をつけ、水面は時間とともに波の高さ、明暗、法線を変えます。roughness は土地が 0.66、水面が 0.15 で、どちらも固定です。法線の計算方法は [TSL の実装メモ](tsl-surface-shading-notes.md) にまとめています。
-
-関連コード:
-
-- [src/render/SurfaceCellInstances.ts](../src/render/SurfaceCellInstances.ts)
-- [src/render/cellVisualAppearance.ts](../src/render/cellVisualAppearance.ts)
-
-## 地表形状
-
-- 現在の地表セルは、六角形や五角形そのものの押し出しメッシュではありません。
-- 各セルの face center と法線を基準に、小さな半球を表面へ敷き詰める表現を使っています。
-- 半球の半径は、face center 間の平均距離から求めた packed sphere 半径を基準にしています。
-- instance の向きは各 face の法線方向に揃えています。
-- 現在の主描画は [src/render/SurfaceCellInstances.ts](../src/render/SurfaceCellInstances.ts) 側の方式です。
+- セル中心の高さは標高から決めます。共有頂点は周囲 3 セルの高さを補間し、共有辺の中点には両側の高さを反映します。隣接する高地は尾根でつながります。
+- 水面の半径は 1.12 です。陸と水場の共有辺を水面に合わせ、浅瀬から深みまでを湖底との高低差で色分けします。
+- [地表色](../src/render/cellVisualAppearance.ts) に植生、水分、肥沃度、標高、地質を反映します。通常のステップでは地表の頂点色を更新し、標高が変わったときに位置、法線、水面の色を更新します。
+- [地表材質](../src/render/surfaceCellMaterial.ts) は土地の色ムラ、水面の明暗と法線を TSL で表現します。roughness は土地が 0.66、水面が 0.15 です。[TSL の実装メモ](tsl-surface-shading-notes.md) も参照してください。
 
 ## 植生オブジェクト
 
@@ -43,7 +29,7 @@
 - 雑草は土地の植生量が 0.01 以上で表示され、1 セルあたり最大 36 本です。水場では木も雑草も表示しません。
 - tree / weed のセル中心からの配置距離は、基準レイアウトの1.5倍です。
 - 五角形セルでは植生の配置と大きさに 0.9 倍の補正をかけます。
-- 各 instance の位置は表示用のセル半球へ投影し、上方向は接地点の半球法線へ合わせます。
+- 植生は所属セルの地表三角形へ投影し、惑星中心から外向きに配置します。接地点の半径はセルと配置番号ごとに保存し、標高が変わったセルとその隣接セルで再計算します。
 - 各 instance の位置、傾き、scale、色はセルごとに更新されます。
 - mesh、geometry、material、同期、破棄は `VegetationInstances` が所有します。
 - weed は TSL の `time` と固定の `weedPhase` instanced attribute を使い、根元を固定したまま個体ごとに位相をずらして頂点を揺らします。
@@ -61,30 +47,11 @@
 
 [アプリの描画ループ](../src/app.ts) は Pause 中や Paint 中も動きます。セルの自動更新が止まっていても、TSL の `time` を使う水面の波と雑草の揺れは続きます。
 
-## 選択表示
+## 選択表示とピッキング
 
-- hover と selected は `InstancedMesh` ではありません。
-- どちらも単体の `Mesh` で、地表半球の少し外側に置くリング状の `SphereGeometry` を使っています。
-- visible なセルだけ位置と回転を差し替えて表示します。
-- 透明材ではなく、分割した球ジオメトリを使う方針です。
+地形と水面に対して raycast し、手前の三角形の `faceIndex` から元のセル ID を得ます。両メッシュの三角形の並びは同一です。湖岸と選択位置がずれないよう、水面の波は頂点位置を動かさずに表現します。
 
-関連コード:
-
-- [src/render/SurfaceSelectionOverlay.ts](../src/render/SurfaceSelectionOverlay.ts)
-
-## ピッキング
-
-- ピッキングは raycast ベースです。
-- 地表セルの pick は表示用の land / water mesh ではなく、専用の `pickMesh` に対して行います。
-- `pickMesh` の instance slot は `cellId` と一致するため、raycast の `instanceId` をそのまま `cellId` として使います。
-- overlay は見た目用であり、セル本体の pick source ではありません。
-
-### 表示形状と pick 形状の差
-
-- land / water の表示材質は TSL で小さな頂点変位を加えています。
-- `pickMesh` は変位前の共通半球ジオメトリを使います。raycast は CPU 側で行うため、表示材質の頂点変位は反映されません。
-- 現在の変位量は小さいため、見た目と選択位置の差は許容範囲です。
-- 将来、地表や水面の変位量を大きくする場合は、pick 形状も対応させるか、この差をUX上許容できるか確認します。
+[SurfaceSelectionOverlay](../src/render/SurfaceSelectionOverlay.ts) は地表または水面の少し上に、セルの境界に沿った閉じた折れ線を描きます。選択中のセルでは hover の線を隠します。
 
 ## Test Hook
 

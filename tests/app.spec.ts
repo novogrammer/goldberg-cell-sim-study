@@ -188,3 +188,20 @@ test('ペイントモード中のドラッグではカメラが回転しない',
 
   expect(after).toEqual(before);
 });
+
+test('同じ地点を水場と土地に塗り替えると選択セルの標高が水面をまたぐ', async ({ page }) => {
+  await page.goto('/');
+  await clickControl(page.getByRole('button', { name: 'Paint' }));
+  const point = await page.evaluate(() => window.__goldbergTestState?.getInteractiveCanvasPoint());
+  if (!point) throw new Error('No cell available for painting.');
+
+  // 先に土地に揃えて、初期配置に依存せず両方向の変更を検証する。
+  await page.evaluate(p => window.__goldbergTestState?.paintStroke([p]), point);
+  for (const [kind, elevation] of [['water', '0.20'], ['land', '0.40']] as const) {
+    await page.locator('[data-action="brush"]').selectOption(kind);
+    await page.evaluate(p => window.__goldbergTestState?.paintStroke([p]), point);
+    await expect(page.locator('[data-stat="terrain"]')).toHaveText(kind);
+    await expect(page.locator('[data-stat="selected"]')).toHaveText('cell ' + point.cellId);
+    await expect(page.locator('[data-stat="elevation"]')).toHaveText(elevation);
+  }
+});

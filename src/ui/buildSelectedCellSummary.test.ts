@@ -10,6 +10,7 @@ function createCell(overrides: Partial<Cell>): Cell {
     neighborCount: 0,
     isPentagon: false,
     terrainKind: "land",
+    elevation: 0.5,
     baseFertility: 0.5,
     fertility: 0.5,
     geology: 0.5,
@@ -52,6 +53,7 @@ describe("buildSelectedCellSummary", () => {
       vegetation: "0.68",
       waterAdjacency: "1.00",
       fertility: "0.50 +0.41",
+      elevation: "0.50",
       geology: "0.23"
     });
   });

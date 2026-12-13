@@ -10,6 +10,7 @@ function createCell(overrides: Partial<Cell> = {}): Cell {
     neighborCount: 6,
     isPentagon: false,
     terrainKind: "land",
+    elevation: 0.5,
     baseFertility: 0.5,
     fertility: 0.5,
     geology: 0.5,
