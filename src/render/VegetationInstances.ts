@@ -5,8 +5,7 @@ import {
   Float32BufferAttribute,
   IcosahedronGeometry,
   InstancedBufferAttribute,
-  InstancedMesh,
-  MeshStandardMaterial
+  InstancedMesh
 } from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -18,7 +17,7 @@ import {
   syncPackedVegetationInstances,
   type CellVegetationLayout
 } from "./cellVegetationAppearance";
-import { createWeedMaterial } from "./vegetationMaterial";
+import { createTreeMaterial, createWeedMaterial } from "./vegetationMaterial";
 
 // 地表を Y=0 に揃え、斜面で幹の根元が浮かないように少し埋める。
 function createBroadleafGeometry() {
@@ -68,11 +67,7 @@ export class VegetationInstances {
   readonly weedMesh: InstancedMesh;
 
   private readonly treeGeometry = createBroadleafGeometry();
-  private readonly treeMaterial = new MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.88,
-    metalness: 0.02
-  });
+  private readonly treeMaterial = createTreeMaterial();
   private readonly weedGeometry = new BoxGeometry(1, 1, 0.2, 1, 4, 1)
     .translate(0, 0.5, 0);
   private readonly weedMaterial = createWeedMaterial();

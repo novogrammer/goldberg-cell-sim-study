@@ -125,7 +125,11 @@ describe("VegetationInstances", () => {
     const cell = createCell();
     const layout = createCellVegetationLayout(createFace(), cell);
     try {
-      expect(tree.material).toMatchObject({ vertexColors: true });
+      expect(tree.material).toMatchObject({
+        vertexColors: true,
+        isNodeMaterial: true,
+        positionNode: expect.any(Object)
+      });
       expect(tree.geometry.groups).toHaveLength(0);
       const { position, color } = tree.geometry.attributes;
       expect(color.count).toBe(position.count);
