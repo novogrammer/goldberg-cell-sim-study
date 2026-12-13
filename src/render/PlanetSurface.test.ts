@@ -1,4 +1,4 @@
-import { BufferGeometry, Raycaster, Vector3 } from "three/webgpu";
+import { Data3DTexture, BufferGeometry, Raycaster, Vector3 } from "three/webgpu";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { describe, expect, it } from "vitest";
 import { createGoldbergMesh } from "../sim/goldberg";
@@ -16,7 +16,7 @@ function sharedWater(water: BufferGeometry) {
 describe("PlanetSurface", () => {
   it("平坦な陸と水面でも五角形・六角形の共有辺が一段低く、選択線はその上にある", () => {
     const mesh = createGoldbergMesh(3);
-    const surface = new PlanetSurface(mesh);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
     for (const kind of ["land", "water"] as const) {
       surface.sync(mesh.cells.map(c => ({
         ...c, terrainKind: kind, elevation: kind === "land" ? 0.5 : 0.2
@@ -40,7 +40,7 @@ describe("PlanetSurface", () => {
 
   it("水面は五角形と六角形の境界で位置が一致し、細分化しても穴がない", () => {
     const mesh = createGoldbergMesh(3);
-    const surface = new PlanetSurface(mesh);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
     surface.sync(mesh.cells);
     const geometry = sharedWater(surface.waterMesh.geometry);
     const indices = geometry.index!.array;
@@ -57,7 +57,7 @@ describe("PlanetSurface", () => {
   });
 
   it("水面も陸と同じ境界で頂点を分け、セル内の面だけで法線を計算する", () => {
-    const surface = new PlanetSurface(createGoldbergMesh(2));
+    const surface = new PlanetSurface(createGoldbergMesh(2), new Data3DTexture());
     try {
       const water = surface.waterMesh.geometry;
       expect(water.index!.array).toEqual(surface.landMesh.geometry.index!.array);
@@ -71,7 +71,7 @@ describe("PlanetSurface", () => {
 
   it("陸の境界は位置・色・下草を揃えたまま法線を分け、セル内部では頂点を共有する", () => {
     const mesh = createGoldbergMesh(2);
-    const surface = new PlanetSurface(mesh);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
     try {
       surface.sync(mesh.cells.map(c => ({ ...c, terrainKind: "land", elevation: 0.5 })));
       const land = surface.landMesh.geometry;
@@ -106,8 +106,8 @@ describe("PlanetSurface", () => {
 
   it("標高が変わらない更新では地形を維持し、頂点色は初期化時と同じ結果になる", () => {
     const mesh = createGoldbergMesh(2);
-    const surface = new PlanetSurface(mesh);
-    const reference = new PlanetSurface(mesh);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
+    const reference = new PlanetSurface(mesh, new Data3DTexture());
     try {
       surface.sync(mesh.cells);
       const land = surface.landMesh.geometry;
@@ -127,7 +127,7 @@ describe("PlanetSurface", () => {
 
   it("下草に植生量と水分を渡し、水場と湖岸では覆いをなくす", () => {
     const mesh = createGoldbergMesh(2);
-    const surface = new PlanetSurface(mesh);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
     try {
       const land = mesh.cells.map(cell => ({
         ...cell, terrainKind: "land" as const, elevation: 0.5, vegetation: 0.25, moisture: 0.75
@@ -152,7 +152,7 @@ describe("PlanetSurface", () => {
 
   it("ペイント後も陸と水面を同じセル ID で選択できる", () => {
     const mesh = createGoldbergMesh();
-    const surface = new PlanetSurface(mesh);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
     const id = mesh.cells.find(c => c.isPentagon)!.id;
     const normal = new Vector3(...mesh.geometry.faces[id].normal);
     const ray = new Raycaster(normal.clone().multiplyScalar(3), normal.clone().negate());
@@ -170,7 +170,7 @@ describe("PlanetSurface", () => {
 
   it("ペイントで隣接セルの斜面が変わると植生の接地点も更新する", () => {
     const mesh = createGoldbergMesh();
-    const surface = new PlanetSurface(mesh);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
     const cells = mesh.cells.map(c => ({ ...c, terrainKind: "land" as const, elevation: 0.7 }));
     const neighbor = cells[0].neighbors[0];
     const direction = new Vector3(...mesh.geometry.faces[0].normal)
@@ -185,7 +185,7 @@ describe("PlanetSurface", () => {
   it("隣接した高地の共有辺が独立峰の裾より高くなる", () => {
     const mesh = createGoldbergMesh();
     const cells = mesh.cells.map(c => ({ ...c, terrainKind: "land" as const, elevation: 0.4 }));
-    const surface = new PlanetSurface(mesh);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
     cells[0].elevation = 0.95;
     surface.sync(cells);
     const peak = Math.max(...surface.outline(0).map(p => p.length()));

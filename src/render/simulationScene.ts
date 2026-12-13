@@ -15,6 +15,7 @@ import { SUN_POSITION } from "../sim/goldberg";
 import { Atmosphere } from "./atmosphere";
 import { Clouds } from "./Clouds";
 import { GoldbergCameraControls } from "./GoldbergCameraControls";
+import { createSurfaceNoise } from "./surfaceNoise";
 import { PlanetSurface } from "./PlanetSurface";
 import {
   createCellVegetationLayout,
@@ -61,6 +62,7 @@ class SimulationSceneController implements SimulationScene {
   private readonly scene = new Scene();
   private readonly sun = new DirectionalLight("#ffe6bd", 3.9);
   private readonly selectionOverlay: SurfaceSelectionOverlay;
+  private readonly surfaceNoise = createSurfaceNoise();
   private readonly surface: PlanetSurface;
   private readonly vegetationInstances: VegetationInstances;
   private pending: {
@@ -120,8 +122,8 @@ class SimulationSceneController implements SimulationScene {
     const group = new Group();
     this.scene.add(group);
 
-    this.surface = new PlanetSurface(meshData);
-    this.vegetationInstances = new VegetationInstances(meshData.geometry.faces.length);
+    this.surface = new PlanetSurface(meshData, this.surfaceNoise);
+    this.vegetationInstances = new VegetationInstances(meshData.geometry.faces.length, this.surfaceNoise);
     this.surface.landMesh.castShadow = true;
     this.surface.landMesh.receiveShadow = true;
     this.surface.waterMesh.receiveShadow = true;
@@ -268,6 +270,7 @@ class SimulationSceneController implements SimulationScene {
     this.atmosphere.dispose();
     this.selectionOverlay.dispose();
     this.vegetationInstances.dispose();
+    this.surfaceNoise.dispose();
     this.sun.dispose();
     this.renderer.dispose();
     this.mount.removeChild(this.canvasElement);

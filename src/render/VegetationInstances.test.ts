@@ -1,4 +1,4 @@
-import { StaticDrawUsage, InstancedBufferAttribute, Matrix4, Vector3 } from "three/webgpu";
+import { Data3DTexture, StaticDrawUsage, InstancedBufferAttribute, Matrix4, Vector3 } from "three/webgpu";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Cell, CellFaceGeometry } from "../types";
@@ -50,7 +50,7 @@ const surface = { vegetationRadius: () => 1.12 };
 
 describe("VegetationInstances", () => {
   it("sync で植生 instance と更新情報を反映する", () => {
-    const instances = new VegetationInstances(1);
+    const instances = new VegetationInstances(1, new Data3DTexture());
     const cell = createCell();
     const layout = createCellVegetationLayout(createFace(), cell);
     const initialTreeMatrixVersion = instances.treeMesh.instanceMatrix.version;
@@ -93,7 +93,7 @@ describe("VegetationInstances", () => {
   });
 
   it("描画前に再同期しても最新の表示範囲だけを転送対象にし、0 本なら更新しない", () => {
-    const instances = new VegetationInstances(2);
+    const instances = new VegetationInstances(2, new Data3DTexture());
     const cell = createCell();
     const layout = createCellVegetationLayout(createFace(), cell);
     const { treeMesh, weedMesh } = instances;
@@ -120,7 +120,7 @@ describe("VegetationInstances", () => {
   });
 
   it("幹と樹冠を単一の材質で描き、植生量が高いと接地した木の樹冠が重なる", () => {
-    const instances = new VegetationInstances(1);
+    const instances = new VegetationInstances(1, new Data3DTexture());
     const tree = instances.treeMesh;
     const cell = createCell();
     const layout = createCellVegetationLayout(createFace(), cell);
@@ -172,7 +172,7 @@ describe("VegetationInstances", () => {
   });
 
   it("所有する geometry と material を破棄する", () => {
-    const instances = new VegetationInstances(1);
+    const instances = new VegetationInstances(1, new Data3DTexture());
     const treeGeometryDispose = vi.spyOn(instances.treeMesh.geometry, "dispose");
     const weedGeometryDispose = vi.spyOn(instances.weedMesh.geometry, "dispose");
     const treeMaterial = instances.treeMesh.material;
@@ -196,7 +196,7 @@ describe("VegetationInstances", () => {
   });
 
   it("湿った草地で一部の株が開花し、乾燥や森林化で閉じる", () => {
-    const instances = new VegetationInstances(1);
+    const instances = new VegetationInstances(1, new Data3DTexture());
     const cell = createCell({ vegetation: 0.2 });
     const layout = createCellVegetationLayout(createFace(), cell);
     const params = instances.weedMesh.geometry.getAttribute("weedParams");
@@ -218,7 +218,7 @@ describe("VegetationInstances", () => {
   });
 
   it("packed slot が移動しても同じ株の位相と開花量を維持する", () => {
-    const instances = new VegetationInstances(2);
+    const instances = new VegetationInstances(2, new Data3DTexture());
     const firstCell = createCell({ id: 0 });
     const targetCell = createCell({ id: 1, vegetation: 0.2 });
     const layouts = new Map([

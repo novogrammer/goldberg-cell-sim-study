@@ -1,5 +1,5 @@
 import {
-  BufferGeometry, Color, Float32BufferAttribute, Mesh, Ray, Vector3
+  BufferGeometry, Color, type Data3DTexture, Float32BufferAttribute, Mesh, Ray, Vector3
 } from "three/webgpu";
 
 import { SEA_LEVEL } from "../sim/goldberg";
@@ -18,7 +18,7 @@ function height(cell: Cell) {
 }
 
 export class PlanetSurface {
-  readonly landMesh = new Mesh(new BufferGeometry(), createLandSurfaceMaterial());
+  readonly landMesh;
   readonly waterMesh = new Mesh(new BufferGeometry(), createWaterSurfaceMaterial());
   readonly triangleCells: number[] = [];
   private readonly outlines: number[][] = [];
@@ -33,7 +33,8 @@ export class PlanetSurface {
   private readonly colors: Color[];
   private readonly boundarySources: number[] = [];
 
-  constructor(mesh: GoldbergMeshData) {
+  constructor(mesh: GoldbergMeshData, noiseTexture: Data3DTexture) {
+    this.landMesh = new Mesh(new BufferGeometry(), createLandSurfaceMaterial(noiseTexture));
     const { vertices, faces } = mesh.geometry;
     // 先頭はセル中心、次に共有頂点、最後に細分化で生じた辺の中点を並べる。
     this.directions = faces.map(face => new Vector3(...face.normal));

@@ -1,8 +1,7 @@
-import { DoubleSide, MeshStandardNodeMaterial, type Node } from "three/webgpu";
+import { DoubleSide, MeshStandardNodeMaterial, type Data3DTexture, type Node } from "three/webgpu";
 import {
   atan,
   attribute,
-  mx_noise_vec3,
   normalWorldGeometry,
   positionGeometry,
   positionLocal,
@@ -13,12 +12,13 @@ import {
   vec3,
   vec4
 } from "three/tsl";
+import { sampleSurfaceNoise } from "./surfaceNoise";
 
 const WEED_SWAY_SPEED = 1.65;
 const WEED_SWAY_AMPLITUDE = 0.82;
 const WEED_CROSS_SWAY_AMPLITUDE = 0.34;
 
-export function createTreeMaterial() {
+export function createTreeMaterial(noiseTexture: Data3DTexture) {
   const material = new MeshStandardNodeMaterial({
     vertexColors: true,
     roughness: 0.88,
@@ -44,7 +44,7 @@ export function createTreeMaterial() {
   const leafPosition = positionGeometry.mul(vec3(16, 34, 16));
   const detail = smoothstep(0.45, 1.6, leafPosition.fwidth().length()).oneMinus();
   const strength = attribute("leafMask", "float").mul(detail).mul(0.85);
-  const noise = mx_noise_vec3(leafPosition);
+  const noise = sampleSurfaceNoise(noiseTexture, leafPosition).rgb;
   const normal = normalWorldGeometry.add(noise.mul(strength));
   material.normalNode = transformNormalToView(normal).normalize();
   return material;

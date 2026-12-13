@@ -1,11 +1,9 @@
-import { MeshStandardNodeMaterial, type Node } from "three/webgpu";
+import { MeshStandardNodeMaterial, type Data3DTexture, type Node } from "three/webgpu";
 import {
   attribute,
   color,
   float,
   mix,
-  mx_fractal_noise_float,
-  mx_noise_vec3,
   smoothstep,
   normalWorldGeometry,
   positionWorld,
@@ -13,11 +11,12 @@ import {
   transformNormalToView,
   vec3
 } from "three/tsl";
+import { sampleSurfaceNoise } from "./surfaceNoise";
 
 const LAND_SURFACE_ROUGHNESS = 0.66;
 const WATER_SURFACE_ROUGHNESS = 0.15;
 
-export function createLandSurfaceMaterial() {
+export function createLandSurfaceMaterial(noiseTexture: Data3DTexture) {
   const material = new MeshStandardNodeMaterial({
     color: "#ffffff",
     vertexColors: true,
@@ -25,14 +24,15 @@ export function createLandSurfaceMaterial() {
     metalness: 0.08
   });
   const cover = attribute("groundCover", "vec2");
-  const broad = mx_fractal_noise_float(positionWorld.mul(4.4), 4, 2.0, 0.55, 1);
-  const patch = mx_fractal_noise_float(positionWorld.mul(42), 2, 2.4, 0.5, 1);
+  const broad = sampleSurfaceNoise(noiseTexture, positionWorld.mul(4.4)).a
+    .add(sampleSurfaceNoise(noiseTexture, positionWorld.mul(17.6)).a.mul(0.3025));
+  const patch = sampleSurfaceNoise(noiseTexture, positionWorld.mul(42)).a;
   const landShade = broad.mul(0.72).add(patch.mul(0.28)).mul(0.36).add(0.96);
 
   // 草の粒が画素より小さくなる遠景では、色むらを残して細かい凹凸を弱める。
   const grainPosition = positionWorld.mul(370);
   const detail = smoothstep(0.45, 1.6, grainPosition.fwidth().length()).oneMinus();
-  const grain = mx_noise_vec3(grainPosition).mul(detail);
+  const grain = sampleSurfaceNoise(noiseTexture, grainPosition).rgb.mul(detail);
   const density = smoothstep(0.01, 0.22, cover.x);
   const mask = smoothstep(0.05, 0.9, density.add(patch.mul(0.85)).add(grain.x.mul(0.35))).mul(density);
   const tint = mix(vec3(1.58, 1.30, 0.48), vec3(0.57, 1.42, 0.52), smoothstep(0.08, 0.58, cover.y));

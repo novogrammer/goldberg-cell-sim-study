@@ -1,3 +1,4 @@
+import { Data3DTexture } from "three/webgpu";
 import { expect, it, vi } from "vitest";
 import { createGoldbergMesh } from "../sim/goldberg";
 import { PlanetSurface } from "./PlanetSurface";
@@ -5,7 +6,7 @@ import { SurfaceSelectionOverlay } from "./SurfaceSelectionOverlay";
 
 it("選択中の hover は隠し、五角形と六角形の地表に沿って輪郭を表示する", () => {
   const mesh = createGoldbergMesh();
-  const surface = new PlanetSurface(mesh);
+  const surface = new PlanetSurface(mesh, new Data3DTexture());
   surface.sync(mesh.cells);
   const overlay = new SurfaceSelectionOverlay(surface);
   const pentagon = mesh.cells.find(c => c.isPentagon)!.id;

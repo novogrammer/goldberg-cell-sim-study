@@ -2,6 +2,7 @@ import {
   BufferGeometry,
   Color,
   CylinderGeometry,
+  type Data3DTexture,
   Float32BufferAttribute,
   IcosahedronGeometry,
   InstancedBufferAttribute,
@@ -143,12 +144,13 @@ export class VegetationInstances {
   readonly weedMesh: InstancedMesh;
 
   private readonly treeGeometry = createBroadleafGeometry();
-  private readonly treeMaterial = createTreeMaterial();
+  private readonly treeMaterial;
   private readonly weedGeometry = createGrassGeometry();
   private readonly weedMaterial = createWeedMaterial();
   private readonly weedParams: InstancedBufferAttribute;
 
-  constructor(maxCellCount: number) {
+  constructor(maxCellCount: number, noiseTexture: Data3DTexture) {
+    this.treeMaterial = createTreeMaterial(noiseTexture);
     const treeCapacity = maxCellCount * TREE_INSTANCE_COUNT;
     const weedCapacity = maxCellCount * WEED_INSTANCE_COUNT;
 
