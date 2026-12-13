@@ -1,4 +1,4 @@
-import { DynamicDrawUsage, InstancedBufferAttribute } from "three/webgpu";
+import { StaticDrawUsage, InstancedBufferAttribute } from "three/webgpu";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Cell, CellFaceGeometry } from "../types";
@@ -70,16 +70,16 @@ describe("VegetationInstances", () => {
 
     expect(instances.treeMesh.count).toBeGreaterThan(0);
     expect(instances.weedMesh.count).toBeGreaterThan(0);
-    expect(instances.treeMesh.instanceMatrix.usage).toBe(DynamicDrawUsage);
-    expect(instances.weedMesh.instanceMatrix.usage).toBe(DynamicDrawUsage);
-    expect(instances.treeMesh.instanceColor?.usage).toBe(DynamicDrawUsage);
-    expect(instances.weedMesh.instanceColor?.usage).toBe(DynamicDrawUsage);
+    expect(instances.treeMesh.instanceMatrix.usage).toBe(StaticDrawUsage);
+    expect(instances.weedMesh.instanceMatrix.usage).toBe(StaticDrawUsage);
+    expect(instances.treeMesh.instanceColor?.usage).toBe(StaticDrawUsage);
+    expect(instances.weedMesh.instanceColor?.usage).toBe(StaticDrawUsage);
     const phaseAttribute = instances.weedMesh.geometry.getAttribute("weedPhase");
     expect(phaseAttribute).toBeInstanceOf(InstancedBufferAttribute);
     if (!(phaseAttribute instanceof InstancedBufferAttribute)) {
       throw new Error("weedPhase は InstancedBufferAttribute である必要があります");
     }
-    expect(phaseAttribute.usage).toBe(DynamicDrawUsage);
+    expect(phaseAttribute.usage).toBe(StaticDrawUsage);
     expect(instances.treeMesh.instanceMatrix.version).toBeGreaterThan(
       initialTreeMatrixVersion
     );
@@ -89,6 +89,33 @@ describe("VegetationInstances", () => {
     expect(instances.treeMesh.instanceColor?.version).toBeGreaterThan(0);
     expect(instances.weedMesh.instanceColor?.version).toBeGreaterThan(0);
 
+    instances.dispose();
+  });
+
+  it("描画前に再同期しても最新の表示範囲だけを転送対象にし、0 本なら更新しない", () => {
+    const instances = new VegetationInstances(2);
+    const cell = createCell();
+    const layout = createCellVegetationLayout(createFace(), cell);
+    const { treeMesh, weedMesh } = instances;
+    const phase = weedMesh.geometry.getAttribute("weedPhase") as InstancedBufferAttribute;
+    const attributes = [
+      treeMesh.instanceMatrix, treeMesh.instanceColor!,
+      weedMesh.instanceMatrix, weedMesh.instanceColor!, phase
+    ];
+    instances.sync([cell], () => layout, surface);
+    cell.vegetation = 0.3;
+    instances.sync([cell], () => layout, surface);
+    expect(attributes.map(a => a.updateRanges)).toEqual(
+      [treeMesh.count * 16, treeMesh.count * 3, weedMesh.count * 16, weedMesh.count * 3, weedMesh.count]
+        .map(count => [{ start: 0, count }])
+    );
+
+    const versions = attributes.map(a => a.version);
+    cell.vegetation = 0;
+    instances.sync([cell], () => layout, surface);
+    expect(attributes.map(a => a.version)).toEqual(versions);
+    expect(treeMesh.count).toBe(0);
+    expect(weedMesh.count).toBe(0);
     instances.dispose();
   });
 

@@ -1,7 +1,6 @@
 import {
   BoxGeometry,
   ConeGeometry,
-  DynamicDrawUsage,
   InstancedBufferAttribute,
   InstancedMesh,
   MeshStandardMaterial
@@ -17,11 +16,19 @@ import {
 } from "./cellVegetationAppearance";
 import { createWeedMaterial } from "./vegetationMaterial";
 
-function createDynamicInstanceColor(capacity: number) {
+function createInstanceColor(capacity: number) {
   return new InstancedBufferAttribute(
     new Float32Array(capacity * 3).fill(1),
     3
-  ).setUsage(DynamicDrawUsage);
+  );
+}
+
+// WebGPU では DynamicDrawUsage が毎フレーム転送を招くため、同期時だけ更新を通知する。
+function markVisibleRange(attribute: InstancedBufferAttribute, count: number) {
+  if (count === 0) return;
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, count * attribute.itemSize);
+  attribute.needsUpdate = true;
 }
 
 export class VegetationInstances {
@@ -46,7 +53,7 @@ export class VegetationInstances {
     this.weedPhaseAttribute = new InstancedBufferAttribute(
       new Float32Array(weedCapacity),
       1
-    ).setUsage(DynamicDrawUsage);
+    );
     this.weedGeometry.setAttribute("weedPhase", this.weedPhaseAttribute);
     this.treeMesh = new InstancedMesh(
       this.treeGeometry,
@@ -58,10 +65,8 @@ export class VegetationInstances {
       this.weedMaterial,
       weedCapacity
     );
-    this.treeMesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    this.weedMesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    this.treeMesh.instanceColor = createDynamicInstanceColor(treeCapacity);
-    this.weedMesh.instanceColor = createDynamicInstanceColor(weedCapacity);
+    this.treeMesh.instanceColor = createInstanceColor(treeCapacity);
+    this.weedMesh.instanceColor = createInstanceColor(weedCapacity);
     this.treeMesh.count = 0;
     this.weedMesh.count = 0;
   }
@@ -79,15 +84,11 @@ export class VegetationInstances {
       surface,
       this.weedPhaseAttribute
     );
-    this.treeMesh.instanceMatrix.needsUpdate = true;
-    this.weedMesh.instanceMatrix.needsUpdate = true;
-    this.weedPhaseAttribute.needsUpdate = true;
-    if (this.treeMesh.instanceColor) {
-      this.treeMesh.instanceColor.needsUpdate = true;
+    for (const mesh of [this.treeMesh, this.weedMesh]) {
+      markVisibleRange(mesh.instanceMatrix, mesh.count);
+      if (mesh.instanceColor) markVisibleRange(mesh.instanceColor, mesh.count);
     }
-    if (this.weedMesh.instanceColor) {
-      this.weedMesh.instanceColor.needsUpdate = true;
-    }
+    markVisibleRange(this.weedPhaseAttribute, this.weedMesh.count);
   }
 
   dispose() {

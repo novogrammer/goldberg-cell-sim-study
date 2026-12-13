@@ -47,6 +47,27 @@ describe("PlanetSurface", () => {
     surface.dispose();
   });
 
+  it("標高が変わらない更新では地形を維持し、頂点色は初期化時と同じ結果になる", () => {
+    const mesh = createGoldbergMesh(2);
+    const surface = new PlanetSurface(mesh);
+    const reference = new PlanetSurface(mesh);
+    try {
+      surface.sync(mesh.cells);
+      const land = surface.landMesh.geometry;
+      const before = land.attributes.color.array.slice();
+      const cells = mesh.cells.map(cell => ({ ...cell, moisture: 0.8, vegetation: 0.45 }));
+      expect(surface.sync(cells)).toBe(false);
+      reference.sync(cells);
+      expect(land.attributes.color.array).not.toEqual(before);
+      for (const key of ["color", "position", "normal"]) {
+        expect(land.attributes[key].array).toEqual(reference.landMesh.geometry.attributes[key].array);
+      }
+    } finally {
+      surface.dispose();
+      reference.dispose();
+    }
+  });
+
   it("ペイント後も陸と水面を同じセル ID で選択できる", () => {
     const mesh = createGoldbergMesh();
     const surface = new PlanetSurface(mesh);

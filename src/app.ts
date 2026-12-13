@@ -118,7 +118,8 @@ class AppController {
   private syncScene(nextCells: AppState["cells"], timing: "immediate" | "staged" = "immediate") {
     this.appState.cells = nextCells;
     this.view.syncCells(this.appState.cells, this.windAngle, timing);
-    this.refreshHud();
+    // セルの状態に応じて変わる HUD は選択中の詳細だけ。
+    if (this.appState.selectedCellId !== null) this.refreshHud();
   }
 
   private setPaintMode(enabled: boolean) {

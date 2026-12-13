@@ -27,8 +27,7 @@ export class PlanetSurface {
   private readonly directions: Vector3[];
   private readonly baseRadii: Float64Array;
   private readonly owners: number[][];
-  private readonly midpoints: [number, number][] = [];
-  private readonly edgeCells = new Map<number, [number, number]>();
+  private readonly midpoints: [a: number, b: number, u: number, v: number][] = [];
   private readonly elevations: Float64Array;
   private readonly heights: Float64Array;
   private readonly colors: Color[];
@@ -53,10 +52,11 @@ export class PlanetSurface {
       if (found !== undefined) return found;
       const id = this.directions.length;
       this.directions.push(this.directions[a].clone().add(this.directions[b]).normalize());
-      this.midpoints.push([a, b]);
       if (a >= faces.length && b >= faces.length && a < this.owners.length && b < this.owners.length) {
         const [u, v] = this.owners[a].filter(id => this.owners[b].includes(id));
-        this.edgeCells.set(id, [u, v]);
+        this.midpoints.push([a, b, u, v]);
+      } else {
+        this.midpoints.push([a, b, -1, -1]);
       }
       edges.set(key, id);
       return id;
@@ -127,28 +127,27 @@ export class PlanetSurface {
         this.radii[cell.id].length = 0;
         for (const neighbor of cell.neighbors) this.radii[neighbor].length = 0;
       }
-      colors[cell.id].copy(colorForCell(cell));
+      colorForCell(cell, colors[cell.id]);
     }
     // 異なる地形の境界を水面に固定し、内陸では周囲の標高を補間する。
     for (let i = cells.length; i < this.owners.length; i++) {
       const [a, b, c] = this.owners[i];
       const coast = (h[a] < 0) !== (h[b] < 0) || (h[a] < 0) !== (h[c] < 0);
-      h[i] = coast ? 0 : (h[a] + h[b] + h[c]) / 3;
+      if (changed) h[i] = coast ? 0 : (h[a] + h[b] + h[c]) / 3;
       if (coast) colors[i].copy(sand);
       else colors[i].copy(colors[a]).add(colors[b]).add(colors[c]).multiplyScalar(1 / 3);
     }
     for (let j = 0; j < this.midpoints.length; j++) {
       const i = this.owners.length + j;
-      const [a, b] = this.midpoints[j];
-      h[i] = (h[a] + h[b]) / 2;
+      const [a, b, u, v] = this.midpoints[j];
+      if (changed) h[i] = (h[a] + h[b]) / 2;
       colors[i].copy(colors[a]).lerp(colors[b], 0.5);
-      const edge = this.edgeCells.get(i);
-      if (!edge) continue;
-      const [u, v] = edge;
-      if ((h[u] < 0) !== (h[v] < 0)) continue;
+      if (u < 0 || (h[u] < 0) !== (h[v] < 0)) continue;
       // 高地同士の間は尾根を保ち、孤立した高地の裾はなだらかにつなぐ。
-      const ridge = h[u] > 0 ? Math.min(h[u], h[v]) : (h[u] + h[v]) / 2;
-      h[i] = (h[i] + ridge) / 2;
+      if (changed) {
+        const ridge = h[u] > 0 ? Math.min(h[u], h[v]) : (h[u] + h[v]) / 2;
+        h[i] = (h[i] + ridge) / 2;
+      }
       colors[i].lerp(colors[u], 1 / 3).lerp(colors[v], 1 / 4);
     }
     const tint = new Color();
