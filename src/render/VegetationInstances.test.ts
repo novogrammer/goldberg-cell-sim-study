@@ -74,12 +74,12 @@ describe("VegetationInstances", () => {
     expect(instances.weedMesh.instanceMatrix.usage).toBe(StaticDrawUsage);
     expect(instances.treeMesh.instanceColor?.usage).toBe(StaticDrawUsage);
     expect(instances.weedMesh.instanceColor?.usage).toBe(StaticDrawUsage);
-    const phaseAttribute = instances.weedMesh.geometry.getAttribute("weedPhase");
-    expect(phaseAttribute).toBeInstanceOf(InstancedBufferAttribute);
-    if (!(phaseAttribute instanceof InstancedBufferAttribute)) {
-      throw new Error("weedPhase は InstancedBufferAttribute である必要があります");
+    const params = instances.weedMesh.geometry.getAttribute("weedParams");
+    expect(params).toBeInstanceOf(InstancedBufferAttribute);
+    if (!(params instanceof InstancedBufferAttribute)) {
+      throw new Error("weedParams は InstancedBufferAttribute である必要があります");
     }
-    expect(phaseAttribute.usage).toBe(StaticDrawUsage);
+    expect(params.usage).toBe(StaticDrawUsage);
     expect(instances.treeMesh.instanceMatrix.version).toBeGreaterThan(
       initialTreeMatrixVersion
     );
@@ -97,7 +97,7 @@ describe("VegetationInstances", () => {
     const cell = createCell();
     const layout = createCellVegetationLayout(createFace(), cell);
     const { treeMesh, weedMesh } = instances;
-    const phase = weedMesh.geometry.getAttribute("weedPhase") as InstancedBufferAttribute;
+    const phase = weedMesh.geometry.getAttribute("weedParams") as InstancedBufferAttribute;
     const attributes = [
       treeMesh.instanceMatrix, treeMesh.instanceColor!,
       weedMesh.instanceMatrix, weedMesh.instanceColor!, phase
@@ -106,7 +106,7 @@ describe("VegetationInstances", () => {
     cell.vegetation = 0.3;
     instances.sync([cell], () => layout, surface);
     expect(attributes.map(a => a.updateRanges)).toEqual(
-      [treeMesh.count * 16, treeMesh.count * 3, weedMesh.count * 16, weedMesh.count * 3, weedMesh.count]
+      [treeMesh.count * 16, treeMesh.count * 3, weedMesh.count * 16, weedMesh.count * 3, weedMesh.count * 2]
         .map(count => [{ start: 0, count }])
     );
 
@@ -182,24 +182,49 @@ describe("VegetationInstances", () => {
     expect(weedMaterialDispose).toHaveBeenCalledOnce();
   });
 
-  it("packed slot が移動しても同じ weed の位相を維持する", () => {
+  it("湿った草地で一部の株が開花し、乾燥や森林化で閉じる", () => {
+    const instances = new VegetationInstances(1);
+    const cell = createCell({ vegetation: 0.2 });
+    const layout = createCellVegetationLayout(createFace(), cell);
+    const params = instances.weedMesh.geometry.getAttribute("weedParams");
+    function flowers() {
+      instances.sync([cell], () => layout, surface);
+      return Array.from({ length: instances.weedMesh.count }, (_, i) => params.getY(i));
+    }
+
+    const meadow = flowers();
+    expect(meadow).toContain(1);
+    expect(meadow).toContain(0);
+    cell.moisture = 0;
+    expect(Math.max(...flowers())).toBe(0);
+    cell.moisture = 0.5;
+    expect(flowers()).toEqual(meadow);
+    cell.vegetation = 0.9;
+    expect(Math.max(...flowers())).toBe(0);
+    instances.dispose();
+  });
+
+  it("packed slot が移動しても同じ株の位相と開花量を維持する", () => {
     const instances = new VegetationInstances(2);
     const firstCell = createCell({ id: 0 });
-    const targetCell = createCell({ id: 7 });
+    const targetCell = createCell({ id: 1, vegetation: 0.2 });
     const layouts = new Map([
       [firstCell.id, createCellVegetationLayout(createFace({ cellId: firstCell.id }), firstCell)],
       [targetCell.id, createCellVegetationLayout(createFace({ cellId: targetCell.id }), targetCell)]
     ]);
-    const phaseAttribute = instances.weedMesh.geometry.getAttribute("weedPhase");
+    const params = instances.weedMesh.geometry.getAttribute("weedParams");
 
     instances.sync([firstCell], (cellId) => layouts.get(cellId), surface);
     const firstCellWeedCount = instances.weedMesh.count;
     instances.sync([targetCell], (cellId) => layouts.get(cellId), surface);
-    const targetPhaseBeforePackingShift = phaseAttribute.getX(0);
+    const targetPhaseBeforePackingShift = params.getX(1);
+    const flower = params.getY(1);
+    expect(flower).toBeGreaterThan(0);
 
     instances.sync([firstCell, targetCell], (cellId) => layouts.get(cellId), surface);
 
-    expect(phaseAttribute.getX(firstCellWeedCount)).toBeCloseTo(
+    expect(params.getY(firstCellWeedCount + 1)).toBe(flower);
+    expect(params.getX(firstCellWeedCount + 1)).toBeCloseTo(
       targetPhaseBeforePackingShift
     );
 

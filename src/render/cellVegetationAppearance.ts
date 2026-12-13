@@ -3,6 +3,7 @@ import {
   Euler,
   InstancedBufferAttribute,
   InstancedMesh,
+  MathUtils,
   Matrix4,
   Quaternion,
   Vector3
@@ -27,6 +28,7 @@ export interface CellVegetationLayout {
   cellScale: number;
   sizeUnit: number;
   slots: { direction: Vector3; rotation: Quaternion }[];
+  grass: { height: number; brightness: number; phase: number; flowering: number }[];
   trees: {
     scale: Vector3;
     tint: Color;
@@ -41,6 +43,9 @@ const MAX_TREES = 5;
 const MIN_VISIBLE_WEEDS = 8;
 const WEEDS_PER_VISIBLE_TREE = 8;
 const VEGETATION_SPREAD = 1.18;
+const dryGrass = new Color("#ffd089");
+const freshGrass = new Color("#9de5b0");
+const grassTint = new Color();
 const sparseTint = new Color("#ffe9ad");
 const forestTint = new Color("#96eddc");
 const treeTint = new Color();
@@ -94,7 +99,7 @@ export const WEED_INSTANCE_COUNT = WEED_LAYOUTS.length;
 
 const weedSlots = WEED_LAYOUTS.map(({ x, z }, index) => {
   const yaw = Math.atan2(x, z);
-  const lean = 0.26 + (index % 9) * 0.06;
+  const lean = 0.12 + (index % 9) * 0.045;
   const local = new Quaternion().setFromEuler(new Euler(Math.cos(yaw) * lean, yaw, -Math.sin(yaw) * lean));
   return { x, z, local };
 });
@@ -136,7 +141,7 @@ export function getVegetationIndicatorState(cell: Cell): VegetationIndicatorStat
     visibleTreeCount,
     heightScale: 0.48 + vigor * 0.78,
     radiusScale: 0.62 + vigor * 0.36,
-    tint: new Color("#698a49").lerp(new Color("#6acb72"), vigor * 0.9)
+    tint: dryGrass.clone().lerp(freshGrass, Math.min(1, cell.moisture * 1.3 + vigor * 0.35))
   };
 }
 
@@ -213,8 +218,22 @@ export function createCellVegetationLayout(
     trees.push({ scale, tint, influences });
     return slot;
   });
-  for (const { x, z, local } of weedSlots) slots.push(place(x, z, local));
-  return { cellScale, sizeUnit, slots, trees };
+
+  // 群生の中心と株ごとの個体差は、植生の更新や表示順に左右されない。
+  const patch = WEED_LAYOUTS[cell.id % WEED_INSTANCE_COUNT];
+  const abundance = variation(cell.id + 103);
+  const grass = weedSlots.map(({ x, z, local }, index) => {
+    slots.push(place(x, z, local));
+    const seed = cell.id * WEED_INSTANCE_COUNT + index;
+    const distanceSq = (x - patch.x) ** 2 + (z - patch.z) ** 2;
+    return {
+      height: 0.7 + variation(seed) * 0.45,
+      brightness: 0.74 + variation(seed + 72) * 0.52,
+      phase: getWeedSwayPhase(cell.id, index),
+      flowering: MathUtils.smoothstep(abundance - distanceSq, 0.37, 0.62)
+    };
+  });
+  return { cellScale, sizeUnit, slots, trees, grass };
 }
 
 function setInstanceTransform(
@@ -246,7 +265,7 @@ export function syncPackedVegetationInstances(
   cells: Cell[],
   getLayout: (cellId: number) => CellVegetationLayout | undefined,
   surface: Pick<PlanetSurface, "vegetationRadius">,
-  weedPhaseAttribute?: InstancedBufferAttribute
+  weedParams?: InstancedBufferAttribute
 ) {
   let treePackedIndex = 0;
   let weedPackedIndex = 0;
@@ -263,8 +282,8 @@ export function syncPackedVegetationInstances(
     // 樹冠が疎林では離れ、密林では隣の木に重なる幅まで育つ。
     const treeBaseRadius = layout.sizeUnit * (0.26 + 0.48 * canopy);
     treeTint.copy(sparseTint).lerp(forestTint, canopy);
-    const weedBaseHeight = layout.sizeUnit * 0.62;
-    const weedBaseRadius = layout.sizeUnit * 0.05;
+    const weedBaseHeight = layout.sizeUnit * 0.43;
+    const weedBaseRadius = layout.sizeUnit * 0.095;
 
     for (let index = 0; index < TREE_INSTANCE_COUNT; index += 1) {
       const isVisible =
@@ -306,30 +325,27 @@ export function syncPackedVegetationInstances(
         : Math.max(MIN_VISIBLE_WEEDS, state.visibleTreeCount * WEEDS_PER_VISIBLE_TREE)
     );
 
-    for (let index = 0; index < WEED_INSTANCE_COUNT; index += 1) {
-      if (index >= visibleWeedCount) {
-        continue;
-      }
-
-      const variationIndex = index % 9;
-      const height = weedBaseHeight * state.heightScale * (1 - variationIndex * 0.035);
-      const radius = weedBaseRadius * state.radiusScale * (1 - variationIndex * 0.03);
-      tempScale.set(radius * 2, height, radius * 0.9);
+    // 湿り気のある草地で花が開く。セルごとの群生位置は固定し、森では花を減らす。
+    const bloom = MathUtils.smoothstep(cell.vegetation, 0.04, 0.19) *
+      (1 - MathUtils.smoothstep(cell.vegetation, 0.38, 0.68)) *
+      MathUtils.smoothstep(cell.moisture, 0.08, 0.24);
+    const radius = weedBaseRadius * state.radiusScale;
+    for (let index = 0; index < visibleWeedCount; index++) {
+      const grass = layout.grass[index];
+      tempScale.set(radius, weedBaseHeight * state.heightScale * grass.height, radius);
+      grassTint.copy(state.tint).multiplyScalar(grass.brightness);
 
       setInstanceTransform(
         weedMesh,
         weedPackedIndex,
         layout,
         tempScale,
-        state.tint,
+        grassTint,
         TREE_INSTANCE_COUNT + index,
         cell.id,
         surface
       );
-      weedPhaseAttribute?.setX(
-        weedPackedIndex,
-        getWeedSwayPhase(cell.id, index)
-      );
+      weedParams?.setXY(weedPackedIndex, grass.phase, bloom * grass.flowering);
       weedPackedIndex += 1;
     }
   }

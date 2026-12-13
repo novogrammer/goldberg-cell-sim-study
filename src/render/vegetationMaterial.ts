@@ -1,4 +1,4 @@
-import { MeshStandardNodeMaterial, type Node } from "three/webgpu";
+import { DoubleSide, MeshStandardNodeMaterial, type Node } from "three/webgpu";
 import {
   atan,
   attribute,
@@ -40,15 +40,15 @@ export function createTreeMaterial() {
 
 export function createWeedMaterial() {
   const material = new MeshStandardNodeMaterial({
-    color: "#ffffff",
+    vertexColors: true,
+    side: DoubleSide,
     roughness: 0.88,
     metalness: 0.02
   });
   const heightWeight = positionGeometry.y.clamp(0, 1);
-  // 密集した草の根元では空からの光が遮られる。
-  material.colorNode = vec3(heightWeight.mul(0.65).add(0.55));
   const bendWeight = heightWeight.mul(heightWeight);
-  const phase = time.mul(WEED_SWAY_SPEED).add(attribute("weedPhase", "float"));
+  const params = attribute("weedParams", "vec2");
+  const phase = time.mul(WEED_SWAY_SPEED).add(params.x);
   const sway = phase.sin().mul(WEED_SWAY_AMPLITUDE);
   const crossSway = phase
     .mul(1.37)
@@ -58,8 +58,12 @@ export function createWeedMaterial() {
 
   // positionLocal はインスタンス変換済み。揺れには回転とスケールだけを適用する。
   const instanceMatrix: Node = referenceAttribute("instanceMatrix", "mat4");
-  const offset = (instanceMatrix as Node<"mat4">).mul(vec4(sway, 0, crossSway, 0)).xyz;
-  material.positionNode = positionLocal.add(offset.mul(bendWeight));
+  // Y=1 の花弁だけを茎の先端へ縮める。閉じた花は面積が 0 になる。
+  const closed = positionGeometry.y.equal(1).select(params.y.oneMinus(), 0);
+  const petals = vec3(positionGeometry.x, 0, positionGeometry.z).mul(closed);
+  const delta = vec3(sway, 0, crossSway).mul(bendWeight).sub(petals);
+  const offset = (instanceMatrix as Node<"mat4">).mul(vec4(delta, 0)).xyz;
+  material.positionNode = positionLocal.add(offset);
 
   return material;
 }

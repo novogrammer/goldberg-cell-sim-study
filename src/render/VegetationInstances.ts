@@ -1,5 +1,5 @@
 import {
-  BoxGeometry,
+  BufferGeometry,
   Color,
   CylinderGeometry,
   Float32BufferAttribute,
@@ -47,6 +47,55 @@ function createBroadleafGeometry() {
   return geometry;
 }
 
+// 一株の葉は根元と中ほどに幅を持たせ、先端を外側に反らせる。
+function createGrassGeometry() {
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  const root = new Color("#465330");
+  const blade = new Color("#a4c955");
+  const tip = new Color("#eff787");
+  const center = new Color("#ff9612");
+  const petal = new Color("#fffde5");
+  function vertex(x: number, y: number, z: number, color: Color) {
+    positions.push(x, y, z);
+    colors.push(color.r, color.g, color.b);
+    return positions.length / 3 - 1;
+  }
+
+  for (let i = 0; i < 6; i++) {
+    const angle = i * Math.PI * 2 / 5;
+    const x = Math.cos(angle), z = Math.sin(angle);
+    const stem = i === 5;
+    const spread = stem ? 0 : 1.1 + (i % 3) * 0.33;
+    const height = stem ? 1 : 0.55 + (i * 3 % 5) * 0.08;
+    const width = stem ? 0.11 : 0.26;
+    const a = vertex(-z * width, 0, x * width, root);
+    const b = vertex(z * width, 0, -x * width, root);
+    const c = vertex(x * spread * 0.34 - z * width, height * 0.65, z * spread * 0.34 + x * width, blade);
+    const d = vertex(x * spread * 0.34 + z * width, height * 0.65, z * spread * 0.34 - x * width, blade);
+    const end = vertex(x * spread, height, z * spread, tip);
+    indices.push(a, b, c, b, d, c, c, d, end);
+  }
+
+  // 花は茎の先端と同じ高さに置き、開花量に応じてシェーダーで広げる。
+  const core = vertex(0, 1, 0, center);
+  for (let i = 0; i < 5; i++) {
+    const angle = -i * Math.PI * 2 / 5;
+    const a = vertex(Math.cos(angle - 0.49), 1, Math.sin(angle - 0.49), petal);
+    const b = vertex(Math.cos(angle + 0.49), 1, Math.sin(angle + 0.49), petal);
+    const end = vertex(1.36 * Math.cos(angle), 1, 1.36 * Math.sin(angle), petal);
+    indices.push(core, b, a, a, b, end);
+  }
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 function createInstanceColor(capacity: number) {
   return new InstancedBufferAttribute(
     new Float32Array(capacity * 3).fill(1),
@@ -68,20 +117,19 @@ export class VegetationInstances {
 
   private readonly treeGeometry = createBroadleafGeometry();
   private readonly treeMaterial = createTreeMaterial();
-  private readonly weedGeometry = new BoxGeometry(1, 1, 0.2, 1, 4, 1)
-    .translate(0, 0.5, 0);
+  private readonly weedGeometry = createGrassGeometry();
   private readonly weedMaterial = createWeedMaterial();
-  private readonly weedPhaseAttribute: InstancedBufferAttribute;
+  private readonly weedParams: InstancedBufferAttribute;
 
   constructor(maxCellCount: number) {
     const treeCapacity = maxCellCount * TREE_INSTANCE_COUNT;
     const weedCapacity = maxCellCount * WEED_INSTANCE_COUNT;
 
-    this.weedPhaseAttribute = new InstancedBufferAttribute(
-      new Float32Array(weedCapacity),
-      1
+    this.weedParams = new InstancedBufferAttribute(
+      new Float32Array(weedCapacity * 2),
+      2
     );
-    this.weedGeometry.setAttribute("weedPhase", this.weedPhaseAttribute);
+    this.weedGeometry.setAttribute("weedParams", this.weedParams);
     this.treeMesh = new InstancedMesh(
       this.treeGeometry,
       this.treeMaterial,
@@ -109,13 +157,13 @@ export class VegetationInstances {
       cells,
       getLayout,
       surface,
-      this.weedPhaseAttribute
+      this.weedParams
     );
     for (const mesh of [this.treeMesh, this.weedMesh]) {
       markVisibleRange(mesh.instanceMatrix, mesh.count);
       if (mesh.instanceColor) markVisibleRange(mesh.instanceColor, mesh.count);
     }
-    markVisibleRange(this.weedPhaseAttribute, this.weedMesh.count);
+    markVisibleRange(this.weedParams, this.weedMesh.count);
   }
 
   dispose() {
