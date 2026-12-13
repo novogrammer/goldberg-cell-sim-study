@@ -31,6 +31,7 @@ export class PlanetSurface {
   private readonly elevations: Float64Array;
   private readonly heights: Float64Array;
   private readonly colors: Color[];
+  private readonly boundarySources: number[] = [];
 
   constructor(mesh: GoldbergMeshData) {
     const { vertices, faces } = mesh.geometry;
@@ -100,13 +101,30 @@ export class PlanetSurface {
     this.elevations = new Float64Array(faces.length).fill(NaN);
     this.heights = new Float64Array(size);
     this.colors = this.directions.map(() => new Color());
-    for (const { geometry } of [this.landMesh, this.waterMesh]) {
-      geometry.setIndex(indices);
-      geometry.setAttribute("position", new Float32BufferAttribute(size * 3, 3));
-      geometry.setAttribute("color", new Float32BufferAttribute(size * 3, 3));
-    }
-    this.landMesh.geometry.setAttribute("groundCover", new Float32BufferAttribute(size * 2, 2));
+    // 三角形はセルごとに連続する。別セルで再び使う頂点だけ陸用に複製し、
+    // computeVertexNormals の平均化をセル内に限定する。
+    const lastCell = new Int32Array(size).fill(-1);
+    const localIndex = new Uint32Array(size);
+    const landIndices = indices.map((source, i) => {
+      const cell = this.triangleCells[Math.floor(i / 3)];
+      if (lastCell[source] !== cell) {
+        localIndex[source] = lastCell[source] === -1 ? source : size + this.boundarySources.length;
+        if (lastCell[source] !== -1) this.boundarySources.push(source);
+        lastCell[source] = cell;
+      }
+      return localIndex[source];
+    });
+    const land = this.landMesh.geometry;
     const water = this.waterMesh.geometry;
+    const landSize = size + this.boundarySources.length;
+    land.setIndex(landIndices);
+    water.setIndex(indices);
+    for (const geometry of [land, water]) {
+      const count = geometry === land ? landSize : size;
+      geometry.setAttribute("position", new Float32BufferAttribute(count * 3, 3));
+      geometry.setAttribute("color", new Float32BufferAttribute(count * 3, 3));
+    }
+    land.setAttribute("groundCover", new Float32BufferAttribute(landSize * 2, 2));
     this.directions.forEach(({ x, y, z }, i) => {
       const radius = this.baseRadii[i];
       water.attributes.position.setXYZ(i, x * radius, y * radius, z * radius);
@@ -181,6 +199,15 @@ export class PlanetSurface {
       land.attributes.position.setXYZ(i, x * radius, y * radius, z * radius);
       tint.copy(shallows).lerp(depths, 1 - Math.exp(Math.min(0, h[i]) * 75));
       water.attributes.color.setXYZ(i, tint.r * shade, tint.g * shade, tint.b * shade);
+    }
+    // 境界の両側で法線以外の属性を一致させ、標高編集後も隙間を作らない。
+    const { position, color } = land.attributes;
+    for (let j = 0; j < this.boundarySources.length; j++) {
+      const source = this.boundarySources[j];
+      const target = h.length + j;
+      color.setXYZ(target, color.getX(source), color.getY(source), color.getZ(source));
+      cover.setXY(target, cover.getX(source), cover.getY(source));
+      if (changed) position.setXYZ(target, position.getX(source), position.getY(source), position.getZ(source));
     }
     cover.needsUpdate = true;
     land.attributes.color.needsUpdate = true;
