@@ -17,6 +17,7 @@ const RADIUS = SURFACE_RADIUS * 1.13;
 const HALF_HEIGHT = 0.059;
 const OUTER = RADIUS + HALF_HEIGHT;
 const INNER = RADIUS - HALF_HEIGHT;
+const CLOUD_FADE_END = 2.4;
 const DROP_DISTANCE = 3.9;
 const DROP_COUNT = 64000;
 const RAIN_THRESHOLD = 0.004;
@@ -129,7 +130,8 @@ export class Clouds {
   private readonly geometry = new SphereGeometry(OUTER, 96, 64);
   private readonly material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide });
   private readonly drops: ReturnType<typeof createRaindrops>;
-  private hasRain = false;
+  private readonly hasRain = uniform(false);
+  private readonly layer = new Mesh(this.geometry, this.material);
   private readonly terrainShadow: Node;
   private readonly cover: Float64Array;
   private readonly rainfall: Float64Array;
@@ -157,7 +159,7 @@ export class Clouds {
     const rainStrength = (above: Node<"vec3">, column: Node<"vec4"> = weather(above)) => {
       return column.g.mul(density(above, column.r).smoothstep(0.01, 0.26));
     };
-    const distant = cameraPosition.length().smoothstep(2.4, DROP_DISTANCE);
+    const distant = cameraPosition.length().smoothstep(CLOUD_FADE_END, DROP_DISTANCE);
     const samples = 24;
     const rainSamples = 20;
     this.material.colorNode = Fn(() => {
@@ -190,7 +192,7 @@ export class Clouds {
       const rainStep = cloudLevel.sub(ground).div(rainSamples).toConst();
       const rainStart = frontFacing.select(cloudLevel.negate(), ground).toConst();
       const depth = float(0).toVar();
-      If(rainStep.greaterThan(0), () => {
+      If(this.hasRain.and(rainStep.greaterThan(0)), () => {
         Loop(rainSamples, ({ i }) => {
           const p = closest.add(ray.mul(rainStart.add(rainStep.mul(float(i).add(0.5))))).toConst();
           const above = p.normalize().mul(RADIUS).toConst();
@@ -215,7 +217,7 @@ export class Clouds {
       const opacity = transmittance.oneMinus();
       return vec4(radiance.div(opacity.max(0.001)), opacity.mul(0.91).mul(distant));
     })();
-    scene.add(new Mesh(this.geometry, this.material));
+    scene.add(this.layer);
 
     this.drops = createRaindrops(light, distant, rainStrength);
     scene.add(this.drops);
@@ -231,13 +233,14 @@ export class Clouds {
   }
 
   updateDistance(distance: number) {
-    this.drops.visible = this.hasRain && distance < DROP_DISTANCE;
+    this.layer.visible = distance > CLOUD_FADE_END + 1e-6;
+    this.drops.visible = this.hasRain.value && distance < DROP_DISTANCE;
   }
 
   sync(cells: Cell[], windAngle: number) {
     this.angle.value = windAngle;
     if (cells.every(c => this.cover[c.id] === c.cloudCover && this.rainfall[c.id] === c.rainfall)) return;
-    this.hasRain = cells.some(c => c.rainfall > RAIN_THRESHOLD && c.cloudCover > 0);
+    this.hasRain.value = cells.some(c => c.rainfall > RAIN_THRESHOLD && c.cloudCover > 0);
     fillCloudDensity(this.data, this.faces, cells);
     for (const c of cells) {
       this.cover[c.id] = c.cloudCover;

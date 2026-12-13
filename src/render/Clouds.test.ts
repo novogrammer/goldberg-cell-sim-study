@@ -1,4 +1,4 @@
-import { DirectionalLight, LineSegments, Scene } from "three/webgpu";
+import { DirectionalLight, LineSegments, Mesh, Scene } from "three/webgpu";
 import { expect, it } from "vitest";
 import { createGoldbergMesh } from "../sim/goldberg";
 import { Clouds, fillCloudDensity, SIZE } from "./Clouds";
@@ -59,6 +59,7 @@ it("近景で雨脚があるときだけ雨粒を描画し、地表の深度を�
   const sun = new DirectionalLight();
   const clouds = new Clouds(scene, sun, geometry.faces);
   try {
+    const layer = scene.children.find(object => object instanceof Mesh)!;
     const drops = scene.children.find(object => object instanceof LineSegments)!;
     clouds.sync(cells, 0);
     clouds.updateDistance(2.4);
@@ -67,6 +68,10 @@ it("近景で雨脚があるときだけ雨粒を描画し、地表の深度を�
     cells[0].rainfall = 0.015;
     clouds.sync(cells, 0);
     clouds.updateDistance(2.4);
+    expect(drops.visible).toBe(true);
+    expect(layer.visible).toBe(false);
+    clouds.updateDistance(3);
+    expect(layer.visible).toBe(true);
     expect(drops.visible).toBe(true);
     expect(drops.material).toMatchObject({ depthTest: true, depthWrite: false });
     clouds.updateDistance(4.4);

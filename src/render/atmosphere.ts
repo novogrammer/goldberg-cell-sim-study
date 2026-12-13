@@ -33,12 +33,16 @@ export function setupAtmosphere(scene: Scene, sun: DirectionalLight) {
     const step = (distance ? end.min(distance) : end).sub(start).div(VIEW_STEPS).toConst();
     const result = base.toVar();
 
-    If(step.greaterThan(0), () => {
+    // 完全に透明な画素と、地表の十分内側を通り必ず隠れる背景は積分しない。
+    const visibleRay = distance ? step.greaterThan(0).and(output.a.greaterThan(0))
+      : step.greaterThan(0).and(tangent.dot(tangent).greaterThan((SURFACE_RADIUS * 0.9) ** 2));
+    If(visibleRay, () => {
       const mu = ray.dot(toSun).clamp(-1, 1);
       const molecularPhase = mu.mul(mu).add(1).mul(3 / (16 * Math.PI)).toConst();
       const aerosolPhase = float(1 + g * g).sub(mu.mul(2 * g)).pow(-1.5)
         .mul((1 - g * g) / (4 * Math.PI)).toConst();
-      const transmission = vec3(1).toVar();
+      // 視線上の光学的厚さを足し合わせ、太陽方向の減衰とまとめて指数関数に渡す。
+      const viewDepth = vec3(0).toVar();
       const radiance = vec3(0).toVar();
       Loop(VIEW_STEPS, ({ i }) => {
         const t = start.add(float(i).add(0.5).mul(step));
@@ -63,12 +67,12 @@ export function setupAtmosphere(scene: Scene, sun: DirectionalLight) {
           const d = density(point.add(toSun.mul(sunStep.mul(offset)))).toConst();
           sunDepth.addAssign(rayleigh.mul(d).add(d.mul(d).mul(mie)).mul(sunStep));
         }
-        const incoming = sunDepth.negate().sub(extinction.mul(0.5)).exp().mul(visible);
+        const incoming = sunDepth.add(viewDepth).add(extinction.mul(0.5)).negate().exp().mul(visible);
         const source = rayleigh.mul(air).mul(molecularPhase).add(aerosolPhase.mul(aerosols));
-        radiance.addAssign(transmission.mul(incoming).mul(source).mul(step));
-        transmission.mulAssign(extinction.negate().exp());
+        radiance.addAssign(incoming.mul(source).mul(step));
+        viewDepth.addAssign(extinction);
       });
-      result.assign(base.mul(transmission).add(radiance.mul(sunlight)));
+      result.assign(base.mul(viewDepth.negate().exp()).add(radiance.mul(sunlight)));
     });
     return result;
   }
