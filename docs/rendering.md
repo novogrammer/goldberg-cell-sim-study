@@ -9,6 +9,12 @@
 - `app` からは [src/render/createSimulationView.ts](../src/render/createSimulationView.ts) の `SimulationView` として扱います。
 - HUD や mode 切り替えなどの DOM UI は `ui` 層で扱い、描画ロジックとは分離しています。
 
+## 照明と影
+
+- [simulationScene.ts](../src/render/simulationScene.ts) で暖色の平行光を左上から当て、半球光と背後からの青い補助光で日陰の起伏を見せます。光源はワールド座標に固定し、カメラを回しても光と地形の位置関係を維持します。
+- 太陽光だけが影を作ります。影の範囲は惑星全体に固定し、2,048 × 2,048 のシャドウマップと PCF で影の縁をぼかします。地形・木・雑草が影を落とし、これらに加えて水面も影を受けます。
+- 水面では浅瀬の色が見えるように影の効果を 55% に抑えます。雑草は根元を暗く、先端を明るくしています。
+
 ## 地表と水面
 
 [PlanetSurface](../src/render/PlanetSurface.ts) は地形と水面をそれぞれ 1 枚のメッシュとして生成します。各五角形・六角形を中心から扇状に分割し、各三角形をさらに 2 回細分化します。`frequency=10` では各メッシュが 48,002 頂点、96,000 三角形です。シミュレーションは 1,002 セルのままです。
@@ -71,5 +77,6 @@
 - 地表: land / water の 2 draw call
 - 植生: 木 / 雑草の 2 draw call
 - overlay: hover / selected の 2 draw call
+- 太陽光のシャドウマップ用に、地形・木・雑草を追加で描画します。
 
 つまり、セル数が増えても draw call 数をセル数に比例させない構成を優先しています。

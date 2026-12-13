@@ -1,8 +1,9 @@
 import {
-  AmbientLight,
   Color,
   DirectionalLight,
   Group,
+  HemisphereLight,
+  PCFShadowMap,
   PerspectiveCamera,
   Raycaster,
   Scene,
@@ -53,6 +54,7 @@ class SimulationSceneController implements SimulationScene {
   private readonly renderer: WebGPURenderer;
   private readonly resizeObserver: ResizeObserver;
   private readonly scene = new Scene();
+  private readonly sun = new DirectionalLight("#ffe6bd", 3.9);
   private readonly selectionOverlay: SurfaceSelectionOverlay;
   private readonly surface: PlanetSurface;
   private readonly vegetationInstances: VegetationInstances;
@@ -84,16 +86,40 @@ class SimulationSceneController implements SimulationScene {
     this.resizeObserver.observe(mount);
     this.controls = new GoldbergCameraControls(this.camera);
 
-    const ambientLight = new AmbientLight("#e1ecff", 0.86);
-    const directionalLight = new DirectionalLight("#fff1d5", 3.3);
-    directionalLight.position.set(-4, 5, 2.5);
-    this.scene.add(ambientLight, directionalLight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFShadowMap;
+    this.sun.position.set(-4, 5, 4.5);
+    this.sun.castShadow = true;
+    const shadow = this.sun.shadow;
+    shadow.mapSize.set(2048, 2048);
+    // 惑星全体を固定範囲に収め、カメラの回転やズームで影が揺れるのを防ぐ。
+    const extent = 1.55;
+    shadow.camera.left = shadow.camera.bottom = -extent;
+    shadow.camera.right = shadow.camera.top = extent;
+    shadow.camera.near = this.sun.position.length() - extent;
+    shadow.camera.far = this.sun.position.length() + extent;
+    shadow.camera.updateProjectionMatrix();
+    shadow.normalBias = 0.0015;
+    shadow.radius = 2.5;
+    shadow.intensity = 0.82;
+
+    const sky = new HemisphereLight("#e0eeff", "#b5c2e1", 1.05);
+    const rim = new DirectionalLight("#8bcaff", 1.25);
+    rim.position.set(3, 1, -5);
+    this.scene.add(sky, this.sun, rim);
 
     const group = new Group();
     this.scene.add(group);
 
     this.surface = new PlanetSurface(meshData);
     this.vegetationInstances = new VegetationInstances(meshData.geometry.faces.length);
+    this.surface.landMesh.castShadow = true;
+    this.surface.landMesh.receiveShadow = true;
+    this.surface.waterMesh.receiveShadow = true;
+    this.vegetationInstances.treeMesh.castShadow = true;
+    this.vegetationInstances.treeMesh.receiveShadow = true;
+    this.vegetationInstances.weedMesh.castShadow = true;
+    this.vegetationInstances.weedMesh.receiveShadow = true;
     this.selectionOverlay = new SurfaceSelectionOverlay(this.surface);
     group.add(
       this.surface.landMesh,
@@ -198,6 +224,7 @@ class SimulationSceneController implements SimulationScene {
     this.surface.dispose();
     this.selectionOverlay.dispose();
     this.vegetationInstances.dispose();
+    this.sun.dispose();
     this.renderer.dispose();
     this.mount.removeChild(this.canvasElement);
   }

@@ -5,6 +5,7 @@ import {
   positionLocal,
   referenceAttribute,
   time,
+  vec3,
   vec4
 } from "three/tsl";
 
@@ -19,6 +20,8 @@ export function createWeedMaterial() {
     metalness: 0.02
   });
   const heightWeight = positionGeometry.y.clamp(0, 1);
+  // 密集した草の根元では空からの光が遮られる。
+  material.colorNode = vec3(heightWeight.mul(0.65).add(0.55));
   const bendWeight = heightWeight.mul(heightWeight);
   const phase = time.mul(WEED_SWAY_SPEED).add(attribute("weedPhase", "float"));
   const sway = phase.sin().mul(WEED_SWAY_AMPLITUDE);

@@ -68,6 +68,8 @@ export function createWaterSurfaceMaterial() {
     .normalize();
 
   material.colorNode = color(vec3(waveShade));
+  // 斜光で岸の草木の影が長く伸びても水深の色を残す。
+  material.receivedShadowNode = (shadow = float(1)) => shadow.mul(0.55).add(0.45);
   material.normalNode = transformNormalToView(waveWorldNormal).normalize();
 
   return material;
