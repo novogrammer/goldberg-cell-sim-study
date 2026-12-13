@@ -1,5 +1,5 @@
 import {
-  BufferGeometry, Color, type Data3DTexture, Float32BufferAttribute, Mesh, Ray, Vector3
+  BufferGeometry, Color, type Data3DTexture, Float32BufferAttribute, Mesh, Ray, Sphere, Vector3
 } from "three/webgpu";
 
 import { SEA_LEVEL } from "../sim/goldberg";
@@ -31,6 +31,9 @@ export class PlanetSurface {
   private readonly elevations: Float64Array;
   private readonly heights: Float64Array;
   private readonly colors: Color[];
+  private readonly planetBounds = new Sphere();
+  private readonly cellBounds: Sphere[];
+  private readonly vertexCells: Uint32Array;
   private readonly boundarySources: number[] = [];
 
   constructor(mesh: GoldbergMeshData, noiseTexture: Data3DTexture) {
@@ -118,6 +121,10 @@ export class PlanetSurface {
     const land = this.landMesh.geometry;
     const water = this.waterMesh.geometry;
     const vertexCount = size + this.boundarySources.length;
+    this.vertexCells = new Uint32Array(vertexCount);
+    for (let i = 0; i < splitIndices.length; i++) {
+      this.vertexCells[splitIndices[i]] = this.triangleCells[Math.floor(i / 3)];
+    }
     for (const geometry of [land, water]) {
       geometry.setIndex(splitIndices);
       geometry.setAttribute("position", new Float32BufferAttribute(vertexCount * 3, 3));
@@ -134,6 +141,8 @@ export class PlanetSurface {
       position.setXYZ(size + j, position.getX(source), position.getY(source), position.getZ(source));
     });
     water.computeVertexNormals();
+    water.computeBoundingSphere();
+    this.cellBounds = faces.map(face => new Sphere(new Vector3().fromBufferAttribute(position, face.cellId)));
   }
 
   sync(cells: Cell[]) {
@@ -223,8 +232,59 @@ export class PlanetSurface {
       water.attributes.color.needsUpdate = true;
       land.computeVertexNormals();
       land.computeBoundingSphere();
+      this.updatePickBounds();
     }
     return changed;
+  }
+
+  // セルの水面中心から最も遠い頂点までを覆う。標高が変わったときだけ更新する。
+  private updatePickBounds() {
+    const land = this.landMesh.geometry;
+    const water = this.waterMesh.geometry;
+    this.planetBounds.copy(land.boundingSphere!).union(water.boundingSphere!);
+    const point = new Vector3();
+    for (const sphere of this.cellBounds) sphere.radius = 0;
+    for (let i = 0; i < this.vertexCells.length; i++) {
+      const sphere = this.cellBounds[this.vertexCells[i]];
+      sphere.radius = Math.max(sphere.radius,
+        point.fromBufferAttribute(land.attributes.position, i).distanceToSquared(sphere.center),
+        point.fromBufferAttribute(water.attributes.position, i).distanceToSquared(sphere.center));
+    }
+    for (const sphere of this.cellBounds) sphere.radius = Math.sqrt(sphere.radius) + 1e-7;
+  }
+
+  pickCell(ray: Ray): number | null {
+    const entry = ray.intersectSphere(this.planetBounds, new Vector3());
+    if (!entry) return null;
+    // 球との交点から先を調べ、輪郭付近で手前の山に当たる場合も候補に含める。
+    const path = new Ray(entry, ray.direction);
+    const land = this.landMesh.geometry;
+    const water = this.waterMesh.geometry;
+    const indices = land.index!.array;
+    const a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
+    let closest = Infinity;
+    let picked: number | null = null;
+    const candidates: number[] = [];
+    for (let id = 0; id < this.cellBounds.length; id++) {
+      if (path.intersectsSphere(this.cellBounds[id])) candidates.push(id);
+    }
+    // 共有辺で同じ距離になった場合も従来の陸、水面、三角形の順序を保つ。
+    for (const { attributes } of [land, water]) {
+      for (const id of candidates) {
+        for (let t = this.starts[id]; t < this.starts[id + 1]; t++) {
+          a.fromBufferAttribute(attributes.position, indices[3 * t]);
+          b.fromBufferAttribute(attributes.position, indices[3 * t + 1]);
+          c.fromBufferAttribute(attributes.position, indices[3 * t + 2]);
+          if (!ray.intersectTriangle(a, b, c, true, hit)) continue;
+          const distance = ray.origin.distanceTo(hit);
+          if (distance < closest) {
+            closest = distance;
+            picked = id;
+          }
+        }
+      }
+    }
+    return picked;
   }
 
   outline(cellId: number) {

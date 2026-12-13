@@ -249,10 +249,7 @@ class SimulationSceneController implements SimulationScene {
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.camera.updateMatrixWorld();
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const [hit] = this.raycaster.intersectObjects(
-      [this.surface.landMesh, this.surface.waterMesh], false
-    );
-    return hit?.faceIndex == null ? null : this.surface.triangleCells[hit.faceIndex];
+    return this.surface.pickCell(this.raycaster.ray);
   }
 
   setHoveredCell(cellId: number | null) {

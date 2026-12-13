@@ -150,6 +150,47 @@ describe("PlanetSurface", () => {
     }
   });
 
+  it("湖岸や輪郭を斜めに横切るレイでも全三角形の判定と一致する", () => {
+    const mesh = createGoldbergMesh(3);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
+    try {
+      surface.sync(mesh.cells);
+      const origin = new Vector3(2, 1, 3);
+      for (const face of mesh.geometry.faces) {
+        const target = new Vector3(...face.center);
+        const ray = new Raycaster(origin, target.sub(origin).normalize());
+        const hit = ray.intersectObjects([surface.landMesh, surface.waterMesh])[0];
+        const expected = hit ? surface.triangleCells[hit.faceIndex!] : null;
+        expect(surface.pickCell(ray.ray)).toBe(expected);
+      }
+    } finally {
+      surface.dispose();
+    }
+  });
+
+  it("水面の外に突き出した山を標高の編集直後にも拾える", () => {
+    const mesh = createGoldbergMesh();
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
+    try {
+      const cells = mesh.cells.map(c => ({ ...c, terrainKind: "land" as const, elevation: 0.4 }));
+      const peak = cells.find(c => !c.isPentagon)!;
+      const face = mesh.geometry.faces[peak.id];
+      const tangent = new Vector3(...face.tangent).normalize();
+      const origin = new Vector3(...face.normal).multiplyScalar(1.23).addScaledVector(tangent, 3);
+      const ray = new Raycaster(origin, tangent.negate());
+      surface.sync(cells);
+      expect(surface.pickCell(ray.ray)).toBeNull();
+      peak.elevation = 1;
+      surface.sync(cells);
+      expect(surface.pickCell(ray.ray)).toBe(peak.id);
+      peak.elevation = 0.4;
+      surface.sync(cells);
+      expect(surface.pickCell(ray.ray)).toBeNull();
+    } finally {
+      surface.dispose();
+    }
+  });
+
   it("ペイント後も陸と水面を同じセル ID で選択できる", () => {
     const mesh = createGoldbergMesh();
     const surface = new PlanetSurface(mesh, new Data3DTexture());
@@ -163,6 +204,7 @@ describe("PlanetSurface", () => {
       const hit = ray.intersectObjects([surface.landMesh, surface.waterMesh])[0];
       expect(hit.object).toBe(kind === "water" ? surface.waterMesh : surface.landMesh);
       expect(surface.triangleCells[hit.faceIndex!]).toBe(id);
+      expect(surface.pickCell(ray.ray)).toBe(id);
       if (kind === "land") expect(surface.vegetationRadius(id, 0, normal)).toBeCloseTo(hit.point.length());
     }
     surface.dispose();
