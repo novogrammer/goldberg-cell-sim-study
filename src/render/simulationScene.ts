@@ -1,8 +1,8 @@
 import {
+  AmbientLight,
   Color,
   DirectionalLight,
   Group,
-  HemisphereLight,
   PCFShadowMap,
   PerspectiveCamera,
   Raycaster,
@@ -103,10 +103,8 @@ class SimulationSceneController implements SimulationScene {
     shadow.radius = 2.5;
     shadow.intensity = 0.82;
 
-    const sky = new HemisphereLight("#e0eeff", "#b5c2e1", 1.05);
-    const rim = new DirectionalLight("#8bcaff", 1.25);
-    rim.position.set(3, 1, -5);
-    this.scene.add(sky, this.sun, rim);
+    const ambient = new AmbientLight("#ffffff", 0.35);
+    this.scene.add(this.sun, ambient);
 
     const group = new Group();
     this.scene.add(group);
