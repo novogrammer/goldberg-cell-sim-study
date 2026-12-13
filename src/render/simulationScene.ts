@@ -12,7 +12,7 @@ import {
 import { Inspector } from "three/addons/inspector/Inspector.js";
 
 import { SUN_POSITION } from "../sim/goldberg";
-import { setupAtmosphere } from "./atmosphere";
+import { Atmosphere } from "./atmosphere";
 import { Clouds } from "./Clouds";
 import { GoldbergCameraControls } from "./GoldbergCameraControls";
 import { PlanetSurface } from "./PlanetSurface";
@@ -51,6 +51,7 @@ class SimulationSceneController implements SimulationScene {
   private readonly camera: PerspectiveCamera;
   private readonly layouts: CellVegetationLayout[] = [];
   private readonly controls: GoldbergCameraControls;
+  private readonly atmosphere: Atmosphere;
   private readonly clouds: Clouds;
   private readonly mount: HTMLElement;
   private readonly pointer = new Vector2();
@@ -113,7 +114,7 @@ class SimulationSceneController implements SimulationScene {
 
     const ambient = new AmbientLight("#ffffff", 0.35);
     this.scene.add(this.sun, ambient);
-    setupAtmosphere(this.scene, this.sun);
+    this.atmosphere = new Atmosphere(this.scene, this.sun);
     this.clouds = new Clouds(this.scene, this.sun, meshData.geometry.faces);
 
     const group = new Group();
@@ -163,6 +164,7 @@ class SimulationSceneController implements SimulationScene {
     this.controls.update(deltaSeconds);
     this.advanceCellUpdate();
     this.clouds.updateDistance(this.camera.position.length());
+    this.atmosphere.update(this.renderer, this.camera.position);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -260,6 +262,7 @@ class SimulationSceneController implements SimulationScene {
     this.resizeObserver.disconnect();
     this.surface.dispose();
     this.clouds.dispose();
+    this.atmosphere.dispose();
     this.selectionOverlay.dispose();
     this.vegetationInstances.dispose();
     this.sun.dispose();

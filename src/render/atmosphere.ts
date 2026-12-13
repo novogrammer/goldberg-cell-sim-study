@@ -1,7 +1,11 @@
-import type { DirectionalLight, Node, Scene } from "three/webgpu";
 import {
-  Fn, If, Loop, cameraPosition, color, float, lightPosition, output,
-  positionWorld, positionWorldDirection, vec3, vec4
+  DataTexture, DataUtils, HalfFloatType, LinearFilter, MathUtils, RGBAFormat,
+  NodeMaterial, QuadMesh, RenderTarget, Vector2,
+  type Vector3, type WebGPURenderer, type DirectionalLight, type Node, type Scene
+} from "three/webgpu";
+import {
+  Fn, If, Loop, cameraPosition, color, float, lightPosition, mix, output,
+  positionWorld, positionWorldDirection, texture, uniform, uv, vec2, vec3, vec4
 } from "three/tsl";
 import { SURFACE_RADIUS } from "./PlanetSurface";
 
@@ -9,77 +13,177 @@ const ATMOSPHERE_HEIGHT = 0.35;
 const OUTER_RADIUS = SURFACE_RADIUS * (1 + ATMOSPHERE_HEIGHT);
 const VIEW_STEPS = 16;
 
-// 高度は惑星半径を単位とする。外縁で密度がゼロになるように減衰させる。
-function density(point: Node<"vec3">) {
-  const altitude = point.length().div(SURFACE_RADIUS).sub(1).max(0);
-  return altitude.mul(-15).exp().mul(altitude.smoothstep(0.2, ATMOSPHERE_HEIGHT).oneMinus());
+const RAYLEIGH = [0.19, 0.77, 2.1] as const;
+const MIE = 0.32;
+const FALLOFF = 15;
+const FADE_START = 0.2;
+const LUT_WIDTH = 256;
+const LUT_HEIGHT = 64;
+// 地平線の背景や海底までの視線には基準半径より内側の点も含まれる。
+const INNER_RADIUS = SURFACE_RADIUS * 0.9;
+
+// 横軸は太陽天頂角の余弦、縦軸は惑星中心からの距離。従来と同じ中点 3 点で積分する。
+export function createSunTransmittanceLut() {
+  const data = new Uint16Array(LUT_WIDTH * LUT_HEIGHT * 4);
+  for (let y = 0; y < LUT_HEIGHT; y++) {
+    const radius = MathUtils.lerp(INNER_RADIUS, OUTER_RADIUS, y / (LUT_HEIGHT - 1));
+    for (let x = 0; x < LUT_WIDTH; x++) {
+      const along = radius * (2 * x / (LUT_WIDTH - 1) - 1);
+      const exit = Math.sqrt(Math.max(0, along ** 2 + OUTER_RADIUS ** 2 - radius ** 2)) - along;
+      const step = exit / 3;
+      let air = 0;
+      let aerosols = 0;
+      for (let i = 0; i < 3; i++) {
+        const t = (i + 0.5) * step;
+        const r = Math.sqrt(Math.max(0, radius ** 2 + t * (2 * along + t)));
+        const altitude = Math.max(0, r / SURFACE_RADIUS - 1);
+        const density = Math.exp(-FALLOFF * altitude) *
+          (1 - MathUtils.smoothstep(altitude, FADE_START, ATMOSPHERE_HEIGHT));
+        air += density;
+        aerosols += density ** 2;
+      }
+      const index = (y * LUT_WIDTH + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const depth = (RAYLEIGH[c] * air + MIE * aerosols) * step;
+        data[index + c] = DataUtils.toHalfFloat(Math.exp(-depth));
+      }
+      data[index + 3] = DataUtils.toHalfFloat(1);
+    }
+  }
+  const lut = new DataTexture(data, LUT_WIDTH, LUT_HEIGHT, RGBAFormat, HalfFloatType);
+  lut.minFilter = lut.magFilter = LinearFilter;
+  lut.needsUpdate = true;
+  return lut;
 }
 
-export function setupAtmosphere(scene: Scene, sun: DirectionalLight) {
-  const toSun = lightPosition(sun).normalize();
-  // 直射光の暖色は地表用。大気の外で入射する光は白色として扱う。
-  const sunlight = sun.intensity * 1.55;
-  const rayleigh = vec3(0.19, 0.77, 2.1);
-  const mie = 0.32;
+// 各タイルの横軸は視線と惑星中心の最短距離、縦軸は大気内の通過割合。
+// 先頭タイルは視線の透過率、残りは太陽に対する方位角の余弦ごとの散乱光。
+const IMPACT_SAMPLES = 256;
+const DEPTHS = 56;
+const AZIMUTHS = 64;
+const TILES = AZIMUTHS + 1;
+
+function integrateView(lut: DataTexture, view: Node<"vec2">) {
+  const rayleigh = vec3(...RAYLEIGH);
   const g = 0.8;
+  return Fn(() => {
+    const tile = uv().y.mul(TILES).floor().toConst();
+    const b = uv().x.mul(IMPACT_SAMPLES).sub(0.5).mul(OUTER_RADIUS / (IMPACT_SAMPLES - 1)).toConst();
+    const fraction = uv().y.mul(TILES).sub(tile).mul(DEPTHS).sub(0.5).div(DEPTHS - 1).clamp().toConst();
+    const azimuth = tile.sub(1).mul(2 / (AZIMUTHS - 1)).sub(1).clamp(-1, 1);
+    // カメラを +Z 軸に置き、視線を XZ 平面内に回した座標系で積分する。
+    const sin = b.div(view.x).toConst();
+    const cos = sin.mul(sin).oneMinus().sqrt().toConst();
+    const ray = vec3(sin, 0, cos.negate()).toConst();
+    const tangent = vec3(cos, 0, sin).mul(b).toConst();
+    const lateral = view.y.mul(view.y).oneMinus().max(0).sqrt();
+    const toSun = vec3(azimuth.mul(lateral), azimuth.mul(azimuth).oneMinus().sqrt().mul(lateral), view.y).toConst();
+    const half = float(OUTER_RADIUS ** 2).sub(b.mul(b)).max(0).sqrt().toConst();
+    const step = half.mul(fraction).mul(2 / VIEW_STEPS).toConst();
+    const mu = ray.dot(toSun).clamp(-1, 1);
+    const molecularPhase = mu.mul(mu).add(1).mul(3 / (16 * Math.PI)).toConst();
+    const aerosolPhase = float(1 + g * g).sub(mu.mul(2 * g)).pow(-1.5)
+      .mul((1 - g * g) / (4 * Math.PI)).toConst();
+    const viewDepth = vec3(0).toVar();
+    const radiance = vec3(0).toVar();
+    Loop(VIEW_STEPS, ({ i }) => {
+      const t = float(i).add(0.5).mul(step).sub(half);
+      const point = tangent.add(ray.mul(t)).toConst();
+      const radius = point.length().toConst();
+      const altitude = radius.div(SURFACE_RADIUS).sub(1).max(0).toConst();
+      const air = altitude.mul(-FALLOFF).exp()
+        .mul(altitude.smoothstep(FADE_START, ATMOSPHERE_HEIGHT).oneMinus()).toConst();
+      const aerosols = air.mul(air).mul(MIE);
+      const extinction = rayleigh.mul(air).add(aerosols).mul(step).toConst();
 
-  function scatter(ray: Node<"vec3">, base: Node<"vec3">, distance?: Node<"float">) {
-    // 視線と大気球の交点。地表がある画素では手前の物体までだけ積分する。
-    const closest = cameraPosition.dot(ray).negate().toConst();
-    const tangent = cameraPosition.add(ray.mul(closest)).toConst();
-    const half = float(OUTER_RADIUS ** 2).sub(tangent.dot(tangent)).max(0).sqrt().toConst();
-    const start = closest.sub(half).max(0).toConst();
-    const end = closest.add(half);
-    const step = (distance ? end.min(distance) : end).sub(start).div(VIEW_STEPS).toConst();
-    const result = base.toVar();
-
-    // 完全に透明な画素と、地表の十分内側を通り必ず隠れる背景は積分しない。
-    const visibleRay = distance ? step.greaterThan(0).and(output.a.greaterThan(0))
-      : step.greaterThan(0).and(tangent.dot(tangent).greaterThan((SURFACE_RADIUS * 0.9) ** 2));
-    If(visibleRay, () => {
-      const mu = ray.dot(toSun).clamp(-1, 1);
-      const molecularPhase = mu.mul(mu).add(1).mul(3 / (16 * Math.PI)).toConst();
-      const aerosolPhase = float(1 + g * g).sub(mu.mul(2 * g)).pow(-1.5)
-        .mul((1 - g * g) / (4 * Math.PI)).toConst();
-      // 視線上の光学的厚さを足し合わせ、太陽方向の減衰とまとめて指数関数に渡す。
-      const viewDepth = vec3(0).toVar();
-      const radiance = vec3(0).toVar();
-      Loop(VIEW_STEPS, ({ i }) => {
-        const t = start.add(float(i).add(0.5).mul(step));
-        const point = cameraPosition.add(ray.mul(t)).toConst();
-        const air = density(point).toConst();
-        const aerosols = air.mul(air).mul(mie);
-        const extinction = rayleigh.mul(air).add(aerosols).mul(step).toConst();
-
-        // 太陽方向の光路長と惑星本体の影。地平線近くでは赤い光が残る。
-        const along = point.dot(toSun).toConst();
-        const radialSq = point.dot(point);
-        // 積分区間が影の境界をまたぐとき、区間幅に応じて日照を補間し縞を抑える。
-        const axisOffset = point.sub(toSun.mul(along)).toConst();
-        const width = axisOffset.dot(ray).abs().mul(step).mul(0.6 / SURFACE_RADIUS).add(0.006);
-        const visible = along.greaterThanEqual(0).select(
-          float(1), axisOffset.length().sub(SURFACE_RADIUS).div(width).smoothstep(-1, 1)
-        );
-        const exit = along.mul(along).add(OUTER_RADIUS ** 2).sub(radialSq).max(0).sqrt().sub(along);
-        const sunStep = exit.div(3).toConst();
-        const sunDepth = vec3(0).toVar();
-        for (const offset of [0.5, 1.5, 2.5]) {
-          const d = density(point.add(toSun.mul(sunStep.mul(offset)))).toConst();
-          sunDepth.addAssign(rayleigh.mul(d).add(d.mul(d).mul(mie)).mul(sunStep));
-        }
-        const incoming = sunDepth.add(viewDepth).add(extinction.mul(0.5)).negate().exp().mul(visible);
-        const source = rayleigh.mul(air).mul(molecularPhase).add(aerosolPhase.mul(aerosols));
-        radiance.addAssign(incoming.mul(source).mul(step));
-        viewDepth.addAssign(extinction);
-      });
-      result.assign(base.mul(viewDepth.negate().exp()).add(radiance.mul(sunlight)));
+      const along = point.dot(toSun).toConst();
+      // 積分区間が影の境界をまたぐとき、区間幅に応じて日照を補間し縞を抑える。
+      const axisOffset = point.sub(toSun.mul(along)).toConst();
+      const width = axisOffset.dot(ray).abs().mul(step).mul(0.6 / SURFACE_RADIUS).add(0.006);
+      const visible = along.greaterThanEqual(0).select(
+        float(1), axisOffset.length().sub(SURFACE_RADIUS).div(width).smoothstep(-1, 1)
+      );
+      // 両端の値がテクセル中心を指すように補正する。
+      const u = along.div(radius).mul(0.5).add(0.5);
+      const v = radius.sub(INNER_RADIUS).div(OUTER_RADIUS - INNER_RADIUS);
+      const sunUv = vec2(u, v).mul(vec2(LUT_WIDTH - 1, LUT_HEIGHT - 1)).add(0.5)
+        .div(vec2(LUT_WIDTH, LUT_HEIGHT));
+      const transmittance = texture(lut, sunUv, 0).rgb;
+      const incoming = viewDepth.add(extinction.mul(0.5)).negate().exp().mul(transmittance).mul(visible);
+      const source = rayleigh.mul(air).mul(molecularPhase).add(aerosolPhase.mul(aerosols));
+      radiance.addAssign(incoming.mul(source).mul(step));
+      viewDepth.addAssign(extinction);
     });
-    return result;
+    return vec4(tile.equal(0).select(viewDepth.negate().exp(), radiance), 1);
+  })();
+}
+
+export class Atmosphere {
+  private readonly sunLut = createSunTransmittanceLut();
+  // x はカメラ距離、y は惑星中心から見たカメラと太陽の方向の内積。
+  private readonly view = uniform(new Vector2());
+  private readonly target = new RenderTarget(IMPACT_SAMPLES, DEPTHS * TILES, { type: HalfFloatType, depthBuffer: false });
+  private readonly material = new NodeMaterial();
+  private readonly quad = new QuadMesh(this.material);
+
+  constructor(scene: Scene, private readonly sun: DirectionalLight) {
+    this.material.fragmentNode = integrateView(this.sunLut, this.view);
+    this.quad.name = "Atmosphere LUT";
+    const table = this.target.texture;
+    const sunlight = sun.intensity * 1.55;
+    const toSun = lightPosition(sun).normalize();
+
+    function scatter(ray: Node<"vec3">, base: Node<"vec3">, distance?: Node<"float">) {
+      const closest = cameraPosition.dot(ray).negate().toConst();
+      const b = cameraPosition.add(ray.mul(closest)).length().toConst();
+      const half = float(OUTER_RADIUS ** 2).sub(b.mul(b)).max(0).sqrt().toConst();
+      const result = base.toVar();
+      const visible = distance ? output.a.greaterThan(0) : b.greaterThan(INNER_RADIUS);
+      If(visible.and(half.greaterThan(0)), () => {
+        // カメラは常に大気圏外。地表や雲に当たったら、その点までの散乱を参照する。
+        const fraction = distance ? distance.sub(closest).div(half).mul(0.5).add(0.5).clamp() : float(1);
+        const axis = cameraPosition.normalize().toConst();
+        const lateral = ray.sub(axis.mul(ray.dot(axis))).toConst();
+        const light = toSun.sub(axis.mul(toSun.dot(axis))).toConst();
+        const azimuth = lateral.dot(light).div(lateral.length().mul(light.length()).max(1e-7)).clamp(-1, 1);
+        const slice = azimuth.add(1).mul((AZIMUTHS - 1) / 2).toConst();
+        const lower = slice.floor().toConst();
+        const x = b.mul((IMPACT_SAMPLES - 1) / OUTER_RADIUS).add(0.5).div(IMPACT_SAMPLES);
+        const y = fraction.mul(DEPTHS - 1).add(0.5).div(DEPTHS);
+        const sample = (tile: Node<"float">) => texture(table, vec2(x, y.add(tile).div(TILES)), 0).rgb;
+        const transmission = sample(float(0));
+        const radiance = mix(sample(lower.add(1)), sample(lower.add(2).min(AZIMUTHS)), slice.fract());
+        result.assign(base.mul(transmission).add(radiance.mul(sunlight)));
+      });
+      return result;
+    }
+
+    scene.backgroundNode = Fn(() => scatter(positionWorldDirection, color("#06131f").rgb))();
+    scene.fogNode = Fn(() => {
+      const view = positionWorld.sub(cameraPosition);
+      return vec4(scatter(view.normalize(), output.rgb, view.length()), output.a);
+    })();
   }
 
-  scene.backgroundNode = Fn(() => scatter(positionWorldDirection, color("#06131f").rgb))();
-  scene.fogNode = Fn(() => {
-    const view = positionWorld.sub(cameraPosition);
-    return vec4(scatter(view.normalize(), output.rgb, view.length()), output.a);
-  })();
+  update(renderer: WebGPURenderer, position: Vector3) {
+    const distance = position.length();
+    const light = this.sun.position;
+    const cosine = position.dot(light) / (distance * light.length());
+    const previous = this.view.value;
+    if (Math.abs(distance - previous.x) < 1e-6 && Math.abs(cosine - previous.y) < 1e-6) return;
+    previous.set(distance, cosine);
+    const target = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.target);
+    try {
+      this.quad.render(renderer);
+    } finally {
+      renderer.setRenderTarget(target);
+    }
+  }
+
+  dispose() {
+    this.target.dispose();
+    this.material.dispose();
+    this.sunLut.dispose();
+  }
 }
