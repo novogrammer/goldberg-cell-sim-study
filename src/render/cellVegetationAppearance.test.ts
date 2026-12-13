@@ -140,7 +140,28 @@ describe("cellVegetationAppearance", () => {
       syncPackedVegetationInstances(trees, grass, [cell], () => layout, surface);
       return grass.count;
     });
-    expect(counts).toEqual([0, 4, 20, 36, 36, 21, 6, 6]);
+    expect(counts).toEqual([0, 4, 29, 54, 54, 30, 6, 6]);
+  });
+
+  it("五角形と六角形の草が内接円内で外側にも広がり、成長しても根元が動かない", () => {
+    const mesh = createGoldbergMesh(3);
+    for (const pentagon of [true, false]) {
+      const cell = mesh.cells.find(c => c.isPentagon === pentagon)!;
+      const face = mesh.geometry.faces[cell.id];
+      const center = new Vector3(...face.center);
+      const normal = new Vector3(...face.normal);
+      const layout = createCellVegetationLayout(face, cell);
+      const regrown = createCellVegetationLayout(face, { ...cell, vegetation: 0.2 });
+      const roots = layout.slots.slice(TREE_INSTANCE_COUNT);
+      expect(roots).toEqual(regrown.slots.slice(TREE_INSTANCE_COUNT));
+      const distances = roots.map(({ direction }) => {
+        const root = direction.clone().multiplyScalar(center.dot(normal) / direction.dot(normal));
+        return root.distanceTo(center) / (face.inradius * layout.cellScale);
+      });
+      expect(Math.max(...distances)).toBeLessThan(1);
+      expect(distances.filter(r => r > 0.75).length).toBeGreaterThan(WEED_INSTANCE_COUNT / 3);
+      expect(distances.some(r => r < 0.25)).toBe(true);
+    }
   });
 
   it("高 vegetation の land セルは visible 本数だけ count を増やす", () => {
@@ -169,7 +190,7 @@ describe("cellVegetationAppearance", () => {
     const denseVisibleTreeCount = denseCell.vegetation >= 0.22 ? denseState.visibleTreeCount : 0;
 
     expect(treeMesh.count).toBe(sparseVisibleTreeCount + denseVisibleTreeCount);
-    expect(weedMesh.count).toBe(20 + 6);
+    expect(weedMesh.count).toBe(29 + 6);
   });
 
   it("木の個体差はセル ID と配置番号で決まり、植生量や描画順に依存しない", () => {

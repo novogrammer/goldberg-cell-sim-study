@@ -42,7 +42,7 @@ const TREE_VEGETATION_THRESHOLD = 0.22;
 const MAX_TREES = 5;
 const SPARSE_GRASS_COUNT = 4;
 const UNDERGROWTH_COUNT = 6;
-const VEGETATION_SPREAD = 1.18;
+const TREE_SPREAD = 1.18 * 1.18;
 const dryGrass = new Color("#ffd089");
 const freshGrass = new Color("#9de5b0");
 const grassTint = new Color();
@@ -51,7 +51,6 @@ const forestTint = new Color("#96eddc");
 const treeTint = new Color();
 const individualTint = new Color();
 const WEED_PHASE_STEP = Math.PI * (3 - Math.sqrt(5));
-const WEED_LAYOUT_ROTATION = Math.PI / 18;
 const localUp = new Vector3(0, 1, 0);
 const tempScale = new Vector3();
 const tempWorldPosition = new Vector3();
@@ -64,40 +63,37 @@ const TREE_LAYOUTS: ReadonlyArray<{ x: number; z: number }> = [
   { x: -0.28, z: -0.34 }
 ];
 
-const BASE_WEED_LAYOUTS: ReadonlyArray<{ x: number; z: number }> = [
-  { x: 0.34, z: 0.12 },
-  { x: -0.38, z: 0.26 },
-  { x: 0.4, z: -0.22 },
-  { x: -0.18, z: -0.42 },
-  { x: 0.02, z: 0.44 },
-  { x: 0.12, z: 0.1 },
-  { x: -0.5, z: 0.04 },
-  { x: 0.14, z: -0.54 },
-  { x: -0.14, z: -0.08 },
-  { x: 0.2, z: 0.32 },
-  { x: -0.12, z: 0.34 },
-  { x: 0.3, z: -0.08 },
-  { x: -0.3, z: -0.12 },
-  { x: 0.06, z: -0.3 },
-  { x: 0.38, z: 0.32 },
-  { x: -0.38, z: 0.34 },
-  { x: 0.38, z: -0.34 },
-  { x: -0.4, z: -0.3 }
-];
-const weedLayoutRotationCos = Math.cos(WEED_LAYOUT_ROTATION);
-const weedLayoutRotationSin = Math.sin(WEED_LAYOUT_ROTATION);
-const WEED_LAYOUTS: ReadonlyArray<{ x: number; z: number }> = [
-  ...BASE_WEED_LAYOUTS,
-  ...BASE_WEED_LAYOUTS.map(({ x, z }) => ({
-    x: x * weedLayoutRotationCos - z * weedLayoutRotationSin,
-    z: x * weedLayoutRotationSin + z * weedLayoutRotationCos
-  }))
-];
-
 export const TREE_INSTANCE_COUNT = TREE_LAYOUTS.length;
-export const WEED_INSTANCE_COUNT = WEED_LAYOUTS.length;
+export const WEED_INSTANCE_COUNT = 54;
 
-const weedSlots = WEED_LAYOUTS.map(({ x, z }, index) => {
+// 内接円内で候補を面積一様に取り、既存の株から最も離れた点を順に採用する。
+// 表示数が少ないときも先頭の株だけでセル全体に散らばる。
+function createGrassPositions() {
+  const points: { x: number; z: number }[] = [];
+  const candidates = 12;
+  for (let i = 0; i < WEED_INSTANCE_COUNT; i++) {
+    let best = { x: 0, z: 0 };
+    let bestDistance = -1;
+    for (let j = 0; j < candidates; j++) {
+      const seed = 2 * (i * candidates + j) + 1;
+      const radius = 0.92 * Math.sqrt(variation(seed));
+      const angle = variation(seed + 1) * Math.PI * 2;
+      const x = radius * Math.cos(angle), z = radius * Math.sin(angle);
+      let nearest = Infinity;
+      for (const point of points) {
+        nearest = Math.min(nearest, (point.x - x) ** 2 + (point.z - z) ** 2);
+      }
+      if (nearest > bestDistance) {
+        best = { x, z };
+        bestDistance = nearest;
+      }
+    }
+    points.push(best);
+  }
+  return points;
+}
+
+const weedSlots = createGrassPositions().map(({ x, z }, index) => {
   const yaw = Math.atan2(x, z);
   const lean = 0.12 + (index % 9) * 0.045;
   const local = new Quaternion().setFromEuler(new Euler(Math.cos(yaw) * lean, yaw, -Math.sin(yaw) * lean));
@@ -165,11 +161,10 @@ export function createCellVegetationLayout(
   const center = new Vector3(...face.center);
   const rotation = new Quaternion().setFromUnitVectors(localUp, normal);
   const cellNormal = localUp.clone().applyQuaternion(rotation);
-  const layoutScale = sizeUnit * 1.18;
 
   // 根元の方向と傾きは固定。標高編集時も半径だけを地表から取り直す。
   function place(x: number, z: number, local: Quaternion) {
-    const direction = new Vector3(x * layoutScale * VEGETATION_SPREAD, 0, z * layoutScale * VEGETATION_SPREAD)
+    const direction = new Vector3(x * sizeUnit, 0, z * sizeUnit)
       .multiplyScalar(cellScale).applyQuaternion(rotation).add(center).normalize();
     const orientation = new Quaternion().setFromUnitVectors(cellNormal, direction).multiply(rotation).multiply(local);
     return { direction, rotation: orientation };
@@ -198,7 +193,7 @@ export function createCellVegetationLayout(
     const dz = (variation(seed + 6) - 0.5) * 0.2;
     const yaw = variation(seed + 7) * Math.PI * 2;
     const slot = place(
-      x * cos - z * sin + dx, x * sin + z * cos + dz,
+      (x * cos - z * sin + dx) * TREE_SPREAD, (x * sin + z * cos + dz) * TREE_SPREAD,
       new Quaternion().setFromAxisAngle(localUp, yaw)
     );
 
@@ -220,17 +215,17 @@ export function createCellVegetationLayout(
   });
 
   // 群生の中心と株ごとの個体差は、植生の更新や表示順に左右されない。
-  const patch = WEED_LAYOUTS[cell.id % WEED_INSTANCE_COUNT];
+  const patch = weedSlots[cell.id % WEED_INSTANCE_COUNT];
   const abundance = variation(cell.id + 103);
   const grass = weedSlots.map(({ x, z, local }, index) => {
-    slots.push(place(x, z, local));
+    slots.push(place(x * cos - z * sin, x * sin + z * cos, local));
     const seed = cell.id * WEED_INSTANCE_COUNT + index;
     const distanceSq = (x - patch.x) ** 2 + (z - patch.z) ** 2;
     return {
       height: 0.7 + variation(seed) * 0.45,
       brightness: 0.74 + variation(seed + 72) * 0.52,
       phase: getWeedSwayPhase(cell.id, index),
-      flowering: MathUtils.smoothstep(abundance - distanceSq, 0.37, 0.62)
+      flowering: MathUtils.smoothstep(abundance - distanceSq * 0.65, 0.37, 0.62)
     };
   });
   return { cellScale, sizeUnit, slots, trees, grass };
