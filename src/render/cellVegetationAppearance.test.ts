@@ -166,6 +166,44 @@ describe("cellVegetationAppearance", () => {
     );
   });
 
+  it("木の個体差はセル ID と配置番号で決まり、植生量や描画順に依存しない", () => {
+    const cell = createCell({ id: 7, vegetation: 1 });
+    const face = createFace({ cellId: 7 });
+    const layout = createCellVegetationLayout(face, cell);
+    const regrown = createCellVegetationLayout(face, { ...cell, vegetation: 0.3 });
+    expect(regrown).toEqual(layout);
+    expect(layout.trees[0]).not.toEqual(layout.trees[1]);
+
+    const other = createCell({ vegetation: 1 });
+    const first = createCellVegetationLayout(createFace(), other);
+    expect(layout.trees[0]).not.toEqual(first.trees[0]);
+    expect(layout.slots[0].direction).not.toEqual(first.slots[0].direction);
+    const trees = createVegetationTestMesh(TREE_INSTANCE_COUNT * 2);
+    const weeds = createVegetationTestMesh(WEED_INSTANCE_COUNT * 2);
+    const getLayout = (id: number) => id === cell.id ? layout : first;
+    syncPackedVegetationInstances(trees, weeds, [cell], getLayout, surface);
+    const matrices = trees.instanceMatrix.array.slice(0, TREE_INSTANCE_COUNT * 16);
+    const colors = trees.instanceColor!.array.slice(0, TREE_INSTANCE_COUNT * 3);
+    syncPackedVegetationInstances(trees, weeds, [other, cell], getLayout, surface);
+    expect(trees.instanceMatrix.array.slice(TREE_INSTANCE_COUNT * 16)).toEqual(matrices);
+    expect(trees.instanceColor!.array.slice(TREE_INSTANCE_COUNT * 3)).toEqual(colors);
+  });
+
+  it("五角形を含む全セルで木の根元が内接円に収まる", () => {
+    const { cells, geometry } = createGoldbergMesh(10);
+    let maxOffset = 0;
+    for (const face of geometry.faces) {
+      const layout = createCellVegetationLayout(face, cells[face.cellId]);
+      const center = new Vector3(...face.center);
+      const normal = new Vector3(...face.normal);
+      for (const { direction } of layout.slots.slice(0, TREE_INSTANCE_COUNT)) {
+        const root = direction.clone().multiplyScalar(center.dot(normal) / direction.dot(normal));
+        maxOffset = Math.max(maxOffset, root.distanceTo(center) / face.inradius);
+      }
+    }
+    expect(maxOffset).toBeLessThan(1);
+  });
+
   it("tree を配置位置ごとの球面法線へ向ける", () => {
     const treeMesh = createVegetationTestMesh(TREE_INSTANCE_COUNT);
     const weedMesh = createVegetationTestMesh(WEED_INSTANCE_COUNT);

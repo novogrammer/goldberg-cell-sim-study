@@ -22,6 +22,7 @@ export interface CellVegetationLayout {
   cellScale: number;
   sizeUnit: number;
   slots: { direction: Vector3; rotation: Quaternion }[];
+  trees: { scale: Vector3; tint: Color }[];
 }
 
 const PENTAGON_SCALE = 0.9;
@@ -34,6 +35,7 @@ const VEGETATION_SPREAD = 1.18;
 const sparseTint = new Color("#ffe9ad");
 const forestTint = new Color("#96eddc");
 const treeTint = new Color();
+const individualTint = new Color();
 const WEED_PHASE_STEP = Math.PI * (3 - Math.sqrt(5));
 const WEED_LAYOUT_ROTATION = Math.PI / 18;
 const localUp = new Vector3(0, 1, 0);
@@ -81,13 +83,19 @@ const WEED_LAYOUTS: ReadonlyArray<{ x: number; z: number }> = [
 export const TREE_INSTANCE_COUNT = TREE_LAYOUTS.length;
 export const WEED_INSTANCE_COUNT = WEED_LAYOUTS.length;
 
-const vegetationSlots = [...TREE_LAYOUTS, ...WEED_LAYOUTS].map(({ x, z }, slot) => {
+const weedSlots = WEED_LAYOUTS.map(({ x, z }, index) => {
   const yaw = Math.atan2(x, z);
-  const weed = slot - TREE_INSTANCE_COUNT;
-  const lean = weed < 0 ? 0 : 0.26 + (weed % 9) * 0.06;
+  const lean = 0.26 + (index % 9) * 0.06;
   const local = new Quaternion().setFromEuler(new Euler(Math.cos(yaw) * lean, yaw, -Math.sin(yaw) * lean));
   return { x, z, local };
 });
+
+// 整数を [0, 1) に写す。描画順や他の乱数の消費に左右されない。
+function variation(key: number) {
+  let n = Math.imul(key ^ (key >>> 16), 0x7feb352d);
+  n = Math.imul(n ^ (n >>> 15), 0x846ca68b);
+  return ((n ^ (n >>> 16)) >>> 0) / 0x100000000;
+}
 
 interface VegetationSizeMetrics {
   baseHeight: number;
@@ -145,13 +153,35 @@ export function createCellVegetationLayout(
   const layoutScale = sizeUnit * 1.18;
 
   // 根元の方向と傾きは固定。標高編集時も半径だけを地表から取り直す。
-  const slots = vegetationSlots.map(({ x, z, local }) => {
+  function place(x: number, z: number, local: Quaternion) {
     const direction = new Vector3(x * layoutScale * VEGETATION_SPREAD, 0, z * layoutScale * VEGETATION_SPREAD)
       .multiplyScalar(cellScale).applyQuaternion(rotation).add(center).normalize();
     const orientation = new Quaternion().setFromUnitVectors(cellNormal, direction).multiply(rotation).multiply(local);
     return { direction, rotation: orientation };
+  }
+
+  const angle = variation(cell.id + 1) * Math.PI * 2;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const trees: CellVegetationLayout["trees"] = [];
+  const slots = TREE_LAYOUTS.map(({ x, z }, index) => {
+    const seed = (cell.id * TREE_INSTANCE_COUNT + index + 1) * 8;
+    const scale = new Vector3(
+      0.85 + variation(seed) * 0.3,
+      0.8 + variation(seed + 1) * 0.4,
+      0.85 + variation(seed + 2) * 0.3
+    );
+    const warmth = (variation(seed + 3) - 0.5) * 0.44;
+    const tint = new Color(1 + warmth, 1, 1 - warmth).multiplyScalar(0.9 + variation(seed + 4) * 0.2);
+    trees.push({ scale, tint });
+
+    // セル全体を回してから、内接円に収まる範囲で根元をずらす。
+    const dx = (variation(seed + 5) - 0.5) * 0.2;
+    const dz = (variation(seed + 6) - 0.5) * 0.2;
+    const yaw = variation(seed + 7) * Math.PI * 2;
+    return place(x * cos - z * sin + dx, x * sin + z * cos + dz, new Quaternion().setFromAxisAngle(localUp, yaw));
   });
-  return { cellScale, sizeUnit, slots };
+  for (const { x, z, local } of weedSlots) slots.push(place(x, z, local));
+  return { cellScale, sizeUnit, slots, trees };
 }
 
 function setInstanceTransform(
@@ -209,14 +239,16 @@ export function syncPackedVegetationInstances(
 
       const height = treeBaseHeight * state.heightScale * (1 - index * 0.08);
       const radius = treeBaseRadius * state.radiusScale * (1 - index * 0.035);
-      tempScale.set(radius, height, radius);
+      const tree = layout.trees[index];
+      tempScale.set(radius, height, radius).multiply(tree.scale);
+      individualTint.copy(treeTint).multiply(tree.tint);
 
       setInstanceTransform(
         treeMesh,
         treePackedIndex,
         layout,
         tempScale,
-        treeTint,
+        individualTint,
         index,
         cell.id,
         surface
