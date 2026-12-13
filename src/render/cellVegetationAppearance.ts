@@ -40,8 +40,8 @@ const PENTAGON_SCALE = 0.9;
 const MIN_VEGETATION_THRESHOLD = 0.01;
 const TREE_VEGETATION_THRESHOLD = 0.22;
 const MAX_TREES = 5;
-const MIN_VISIBLE_WEEDS = 8;
-const WEEDS_PER_VISIBLE_TREE = 8;
+const SPARSE_GRASS_COUNT = 4;
+const UNDERGROWTH_COUNT = 6;
 const VEGETATION_SPREAD = 1.18;
 const dryGrass = new Color("#ffd089");
 const freshGrass = new Color("#9de5b0");
@@ -70,10 +70,10 @@ const BASE_WEED_LAYOUTS: ReadonlyArray<{ x: number; z: number }> = [
   { x: 0.4, z: -0.22 },
   { x: -0.18, z: -0.42 },
   { x: 0.02, z: 0.44 },
-  { x: 0.52, z: 0.18 },
+  { x: 0.12, z: 0.1 },
   { x: -0.5, z: 0.04 },
   { x: 0.14, z: -0.54 },
-  { x: -0.34, z: -0.46 },
+  { x: -0.14, z: -0.08 },
   { x: 0.2, z: 0.32 },
   { x: -0.12, z: 0.34 },
   { x: 0.3, z: -0.08 },
@@ -277,6 +277,7 @@ export function syncPackedVegetationInstances(
     }
 
     const state = getVegetationIndicatorState(cell);
+    if (state.visibleTreeCount === 0) continue;
     const canopy = canopyDensity(cell.vegetation);
     const treeBaseHeight = layout.sizeUnit * 1.18;
     // 樹冠が疎林では離れ、密林では隣の木に重なる幅まで育つ。
@@ -318,12 +319,11 @@ export function syncPackedVegetationInstances(
       treePackedIndex += 1;
     }
 
-    const visibleWeedCount = Math.min(
-      WEED_INSTANCE_COUNT,
-      state.visibleTreeCount === 0
-        ? 0
-        : Math.max(MIN_VISIBLE_WEEDS, state.visibleTreeCount * WEEDS_PER_VISIBLE_TREE)
-    );
+    // 草原で最も密になり、樹冠が広がると下草が減る。
+    const visibleWeedCount = Math.round(canopy > 0
+      ? MathUtils.lerp(WEED_INSTANCE_COUNT, UNDERGROWTH_COUNT, canopy)
+      : MathUtils.lerp(SPARSE_GRASS_COUNT, WEED_INSTANCE_COUNT,
+          MathUtils.smoothstep(cell.vegetation, MIN_VEGETATION_THRESHOLD, 0.19)));
 
     // 湿り気のある草地で花が開く。セルごとの群生位置は固定し、森では花を減らす。
     const bloom = MathUtils.smoothstep(cell.vegetation, 0.04, 0.19) *

@@ -75,7 +75,7 @@ describe("cellVegetationAppearance", () => {
     expect(state.visibleTreeCount).toBe(0);
   });
 
-  it("vegetation が高いほど本数とスケールを増やす", () => {
+  it("vegetation が高いほど木の本数と植生のスケールを増やす", () => {
     const sparse = getVegetationIndicatorState(createCell({ vegetation: 0.1 }));
     const dense = getVegetationIndicatorState(createCell({ vegetation: 0.9 }));
 
@@ -130,6 +130,19 @@ describe("cellVegetationAppearance", () => {
     expect(weedMesh.count).toBe(0);
   });
 
+  it("草は裸地から草原にかけて増え、樹冠が広がると減る", () => {
+    const trees = createVegetationTestMesh(TREE_INSTANCE_COUNT);
+    const grass = createVegetationTestMesh(WEED_INSTANCE_COUNT);
+    const cell = createCell();
+    const layout = createCellVegetationLayout(createFace(), cell);
+    const counts = [0.009, 0.01, 0.1, 0.19, 0.22, 0.52, 0.82, 1].map(vegetation => {
+      cell.vegetation = vegetation;
+      syncPackedVegetationInstances(trees, grass, [cell], () => layout, surface);
+      return grass.count;
+    });
+    expect(counts).toEqual([0, 4, 20, 36, 36, 21, 6, 6]);
+  });
+
   it("高 vegetation の land セルは visible 本数だけ count を増やす", () => {
     const treeMesh = createVegetationTestMesh(TREE_INSTANCE_COUNT * 2);
     const weedMesh = createVegetationTestMesh(WEED_INSTANCE_COUNT * 2);
@@ -156,14 +169,7 @@ describe("cellVegetationAppearance", () => {
     const denseVisibleTreeCount = denseCell.vegetation >= 0.22 ? denseState.visibleTreeCount : 0;
 
     expect(treeMesh.count).toBe(sparseVisibleTreeCount + denseVisibleTreeCount);
-    expect(weedMesh.count).toBe(
-      (sparseState.visibleTreeCount === 0
-        ? 0
-        : Math.min(WEED_INSTANCE_COUNT, Math.max(8, sparseState.visibleTreeCount * 8))) +
-        (denseState.visibleTreeCount === 0
-          ? 0
-          : Math.min(WEED_INSTANCE_COUNT, Math.max(8, denseState.visibleTreeCount * 8)))
-    );
+    expect(weedMesh.count).toBe(20 + 6);
   });
 
   it("木の個体差はセル ID と配置番号で決まり、植生量や描画順に依存しない", () => {
@@ -330,8 +336,6 @@ describe("cellVegetationAppearance", () => {
     );
 
     expect(treeMesh.count).toBe(landState.visibleTreeCount);
-    expect(weedMesh.count).toBe(
-      Math.min(WEED_INSTANCE_COUNT, Math.max(8, landState.visibleTreeCount * 8))
-    );
+    expect(weedMesh.count).toBe(6);
   });
 });

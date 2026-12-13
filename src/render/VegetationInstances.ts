@@ -67,9 +67,9 @@ function createGrassGeometry() {
     const angle = i * Math.PI * 2 / 5;
     const x = Math.cos(angle), z = Math.sin(angle);
     const stem = i === 5;
-    const spread = stem ? 0 : 1.1 + (i % 3) * 0.33;
+    const spread = stem ? 0 : 1.28 + (i % 3) * 0.33;
     const height = stem ? 1 : 0.55 + (i * 3 % 5) * 0.08;
-    const width = stem ? 0.11 : 0.26;
+    const width = stem ? 0.11 : 0.30;
     const a = vertex(-z * width, 0, x * width, root);
     const b = vertex(z * width, 0, -x * width, root);
     const c = vertex(x * spread * 0.34 - z * width, height * 0.65, z * spread * 0.34 + x * width, blade);
