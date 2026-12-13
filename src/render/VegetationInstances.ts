@@ -7,7 +7,7 @@ import {
   InstancedBufferAttribute,
   InstancedMesh
 } from "three/webgpu";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 import type { PlanetSurface } from "./PlanetSurface";
 import type { Cell } from "../types";
@@ -19,21 +19,48 @@ import {
 } from "./cellVegetationAppearance";
 import { createTreeMaterial, createWeedMaterial } from "./vegetationMaterial";
 
+function crownRandom(seed: number) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+}
+
+function createCrownLobe(seed: number) {
+  const random = crownRandom(seed);
+  const sphere = new IcosahedronGeometry(1, 1);
+  // UV の継ぎ目でも位置を共有し、変形後に隙間ができないようにする。
+  sphere.deleteAttribute("uv");
+  sphere.deleteAttribute("normal");
+  const geometry = mergeVertices(sphere);
+  const position = geometry.getAttribute("position");
+  for (let i = 0; i < position.count; i++) {
+    // 樹冠の塊ごとに固定した乱数で、半径を ±18% 変える。
+    const radius = 0.82 + 0.36 * random();
+    position.setXYZ(i, position.getX(i) * radius, position.getY(i) * radius, position.getZ(i) * radius);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 // 地表を Y=0 に揃え、斜面で幹の根元が浮かないように少し埋める。
 function createBroadleafGeometry() {
   const trunk = new CylinderGeometry(0.09, 0.15, 0.64, 5, 1, true)
-    .translate(0, 0.24, 0).toNonIndexed();
+    .translate(0, 0.24, 0);
+  trunk.deleteAttribute("uv");
   const parts = [
     trunk,
-    new IcosahedronGeometry().rotateZ(0.25).scale(0.75, 0.32, 0.79).translate(0.04, 0.69, 0),
-    new IcosahedronGeometry().rotateY(0.6).scale(0.65, 0.25, 0.65).translate(-0.45, 0.59, 0.25),
-    new IcosahedronGeometry().rotateX(0.5).scale(0.58, 0.23, 0.65).translate(0.44, 0.54, -0.31)
+    createCrownLobe(1).rotateZ(0.25).scale(0.75, 0.32, 0.79).translate(0.04, 0.69, 0),
+    createCrownLobe(2).rotateY(0.6).scale(0.65, 0.25, 0.65).translate(-0.45, 0.59, 0.25),
+    createCrownLobe(3).rotateX(0.5).scale(0.58, 0.23, 0.65).translate(0.44, 0.54, -0.31)
   ];
   const geometry = mergeGeometries(parts);
-  geometry.deleteAttribute("uv");
   const position = geometry.getAttribute("position");
   const colors = new Float32BufferAttribute(position.count * 3, 3);
   const trunkCount = trunk.getAttribute("position").count;
+  const leafMask = new Float32BufferAttribute(position.count, 1);
+  leafMask.array.fill(1, trunkCount);
+  geometry.setAttribute("leafMask", leafMask);
   const bark = new Color("#89532e");
   const shade = new Color("#215439");
   const sunlit = new Color("#c0df63");

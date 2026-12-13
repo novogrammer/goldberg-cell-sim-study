@@ -128,10 +128,23 @@ describe("VegetationInstances", () => {
       expect(tree.material).toMatchObject({
         vertexColors: true,
         isNodeMaterial: true,
-        positionNode: expect.any(Object)
+        positionNode: expect.any(Object),
+        normalNode: expect.any(Object)
       });
       expect(tree.geometry.groups).toHaveLength(0);
-      const { position, color } = tree.geometry.attributes;
+      const { position, color, leafMask } = tree.geometry.attributes;
+      const indices = tree.geometry.index!;
+      expect(position.count).toBeLessThan(indices.count);
+      expect(leafMask.count).toBe(position.count);
+      // 幹と樹冠の間でマスクが補間されないことを確認する。
+      const masks = new Set<number>();
+      for (let i = 0; i < indices.count; i += 3) {
+        const mask = leafMask.getX(indices.getX(i));
+        masks.add(mask);
+        expect(leafMask.getX(indices.getX(i + 1))).toBe(mask);
+        expect(leafMask.getX(indices.getX(i + 2))).toBe(mask);
+      }
+      expect(masks).toEqual(new Set([0, 1]));
       expect(color.count).toBe(position.count);
       tree.geometry.computeBoundingBox();
       expect(tree.geometry.boundingBox!.min.y).toBeLessThan(0);

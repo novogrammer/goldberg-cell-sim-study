@@ -2,10 +2,14 @@ import { DoubleSide, MeshStandardNodeMaterial, type Node } from "three/webgpu";
 import {
   atan,
   attribute,
+  mx_noise_vec3,
+  normalWorldGeometry,
   positionGeometry,
   positionLocal,
   referenceAttribute,
+  smoothstep,
   time,
+  transformNormalToView,
   vec3,
   vec4
 } from "three/tsl";
@@ -35,6 +39,14 @@ export function createTreeMaterial() {
   const sway = gust.mul(0.05).add(flutter.mul(0.016)).add(0.025);
   const height = positionGeometry.y.clamp(0, 1);
   material.positionNode = positionLocal.add(east.mul(sway).mul(height.mul(height)));
+
+  // 揺れる前のローカル座標で葉の模様を固定し、遠景では細かな陰影を弱める。
+  const leafPosition = positionGeometry.mul(vec3(16, 34, 16));
+  const detail = smoothstep(0.45, 1.6, leafPosition.fwidth().length()).oneMinus();
+  const strength = attribute("leafMask", "float").mul(detail).mul(0.85);
+  const noise = mx_noise_vec3(leafPosition);
+  const normal = normalWorldGeometry.add(noise.mul(strength));
+  material.normalNode = transformNormalToView(normal).normalize();
   return material;
 }
 
