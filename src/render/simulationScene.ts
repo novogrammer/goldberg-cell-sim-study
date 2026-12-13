@@ -139,7 +139,9 @@ class SimulationSceneController implements SimulationScene {
       this.selectionOverlay.selectedMesh
     );
     for (const face of meshData.geometry.faces) {
-      this.layouts.push(createCellVegetationLayout(face, cells[face.cellId]));
+      const cell = cells[face.cellId];
+      const neighbors = cell.neighbors.map(id => meshData.geometry.faces[id]);
+      this.layouts.push(createCellVegetationLayout(face, cell, neighbors));
     }
     this.updateCells(cells, 0);
     this.resize();

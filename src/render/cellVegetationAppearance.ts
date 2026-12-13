@@ -18,11 +18,20 @@ interface VegetationIndicatorState {
   tint: Color;
 }
 
+interface NeighborInfluence {
+  cellId: number;
+  weight: number;
+}
+
 export interface CellVegetationLayout {
   cellScale: number;
   sizeUnit: number;
   slots: { direction: Vector3; rotation: Quaternion }[];
-  trees: { scale: Vector3; tint: Color }[];
+  trees: {
+    scale: Vector3;
+    tint: Color;
+    influences: NeighborInfluence[];
+  }[];
 }
 
 const PENTAGON_SCALE = 0.9;
@@ -141,7 +150,8 @@ export function getVegetationSizeMetrics(face: CellFaceGeometry): VegetationSize
 
 export function createCellVegetationLayout(
   face: CellFaceGeometry,
-  cell: Cell
+  cell: Cell,
+  neighbors: CellFaceGeometry[] = []
 ): CellVegetationLayout {
   const normal = new Vector3(...face.normal).normalize();
 
@@ -160,6 +170,11 @@ export function createCellVegetationLayout(
     return { direction, rotation: orientation };
   }
 
+  // 隣接 ID の並びは方角順ではないため、接平面上の方向から対応を求める。
+  const adjacent = neighbors.map(neighbor => ({
+    cellId: neighbor.cellId,
+    direction: new Vector3(...neighbor.normal).projectOnPlane(normal).normalize()
+  }));
   const angle = variation(cell.id + 1) * Math.PI * 2;
   const cos = Math.cos(angle), sin = Math.sin(angle);
   const trees: CellVegetationLayout["trees"] = [];
@@ -172,13 +187,31 @@ export function createCellVegetationLayout(
     );
     const warmth = (variation(seed + 3) - 0.5) * 0.44;
     const tint = new Color(1 + warmth, 1, 1 - warmth).multiplyScalar(0.9 + variation(seed + 4) * 0.2);
-    trees.push({ scale, tint });
 
     // セル全体を回してから、内接円に収まる範囲で根元をずらす。
     const dx = (variation(seed + 5) - 0.5) * 0.2;
     const dz = (variation(seed + 6) - 0.5) * 0.2;
     const yaw = variation(seed + 7) * Math.PI * 2;
-    return place(x * cos - z * sin + dx, x * sin + z * cos + dz, new Quaternion().setFromAxisAngle(localUp, yaw));
+    const slot = place(
+      x * cos - z * sin + dx, x * sin + z * cos + dz,
+      new Quaternion().setFromAxisAngle(localUp, yaw)
+    );
+
+    // 中央の木は自セルだけで決める。外側の木は根元が向かう側の隣接セルを強く反映する。
+    const influences: NeighborInfluence[] = [];
+    if (index !== 0) {
+      const outward = slot.direction.clone().projectOnPlane(normal).normalize();
+      let total = 0;
+      for (const { cellId, direction } of adjacent) {
+        const weight = Math.max(0, outward.dot(direction)) ** 6;
+        if (weight === 0) continue;
+        influences.push({ cellId, weight });
+        total += weight;
+      }
+      for (const influence of influences) influence.weight /= total;
+    }
+    trees.push({ scale, tint, influences });
+    return slot;
   });
   for (const { x, z, local } of weedSlots) slots.push(place(x, z, local));
   return { cellScale, sizeUnit, slots, trees };
@@ -203,6 +236,10 @@ function setInstanceTransform(
   mesh.setColorAt(index, tint);
 }
 
+function canopyDensity(vegetation: number) {
+  return Math.max(0, Math.min(1, (vegetation - TREE_VEGETATION_THRESHOLD) / 0.6));
+}
+
 export function syncPackedVegetationInstances(
   treeMesh: InstancedMesh,
   weedMesh: InstancedMesh,
@@ -221,7 +258,7 @@ export function syncPackedVegetationInstances(
     }
 
     const state = getVegetationIndicatorState(cell);
-    const canopy = Math.max(0, Math.min(1, (cell.vegetation - TREE_VEGETATION_THRESHOLD) / 0.6));
+    const canopy = canopyDensity(cell.vegetation);
     const treeBaseHeight = layout.sizeUnit * 1.18;
     // 樹冠が疎林では離れ、密林では隣の木に重なる幅まで育つ。
     const treeBaseRadius = layout.sizeUnit * (0.26 + 0.48 * canopy);
@@ -237,9 +274,15 @@ export function syncPackedVegetationInstances(
         continue;
       }
 
-      const height = treeBaseHeight * state.heightScale * (1 - index * 0.08);
-      const radius = treeBaseRadius * state.radiusScale * (1 - index * 0.035);
       const tree = layout.trees[index];
+      // 森同士は樹冠をつなぎ、草原側は低く、湖岸側はさらに小さくする。
+      let edge = 0;
+      for (const { cellId, weight } of tree.influences) {
+        const neighbor = cells[cellId];
+        edge += weight * (neighbor.terrainKind === "water" ? -1 : canopyDensity(neighbor.vegetation) - 0.5);
+      }
+      const height = treeBaseHeight * state.heightScale * (1 - index * 0.08) * (1 + 0.42 * edge);
+      const radius = treeBaseRadius * state.radiusScale * (1 - index * 0.035) * (1 + 0.6 * edge);
       tempScale.set(radius, height, radius).multiply(tree.scale);
       individualTint.copy(treeTint).multiply(tree.tint);
 

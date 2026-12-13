@@ -204,6 +204,52 @@ describe("cellVegetationAppearance", () => {
     expect(maxOffset).toBeLessThan(1);
   });
 
+  it.each([true, false])("隣接する森・草原・湖に面した木の大きさだけを変える (isPentagon=%s)", isPentagon => {
+    const { cells, geometry } = createGoldbergMesh(3);
+    const cell = cells.find(c => c.isPentagon === isPentagon)!;
+    const face = geometry.faces[cell.id];
+    const neighbors = cell.neighbors.map(id => geometry.faces[id]);
+    const layout = createCellVegetationLayout(face, cell, neighbors);
+    const trees = createVegetationTestMesh(TREE_INSTANCE_COUNT);
+    const weeds = createVegetationTestMesh(WEED_INSTANCE_COUNT);
+    for (const c of cells) {
+      c.terrainKind = "land";
+      c.vegetation = 1;
+    }
+
+    const sample = () => {
+      syncPackedVegetationInstances(trees, weeds, cells, id => id === cell.id ? layout : undefined, surface);
+      expect(trees.count).toBe(TREE_INSTANCE_COUNT);
+      return layout.trees.map((_, index) => {
+        const matrix = new Matrix4();
+        trees.getMatrixAt(index, matrix);
+        return {
+          root: new Vector3().setFromMatrixPosition(matrix),
+          size: new Vector3().setFromMatrixScale(matrix)
+        };
+      });
+    };
+
+    const forest = sample();
+    const root = forest[1].root;
+    const nearest = neighbors.reduce((a, b) =>
+      root.angleTo(new Vector3(...a.normal)) < root.angleTo(new Vector3(...b.normal)) ? a : b
+    );
+    const neighbor = cells[nearest.cellId];
+    neighbor.vegetation = 0;
+    const grass = sample();
+    neighbor.terrainKind = "water";
+    const lake = sample();
+
+    expect(lake[0]).toEqual(forest[0]);
+    expect(lake[1].root).toEqual(forest[1].root);
+    for (const axis of ["x", "y", "z"] as const) {
+      expect(lake[1].size[axis]).toBeLessThan(grass[1].size[axis]);
+      expect(grass[1].size[axis]).toBeLessThan(forest[1].size[axis]);
+    }
+    expect(lake.slice(2).some((tree, i) => tree.size.equals(forest[i + 2].size))).toBe(true);
+  });
+
   it("tree を配置位置ごとの球面法線へ向ける", () => {
     const treeMesh = createVegetationTestMesh(TREE_INSTANCE_COUNT);
     const weedMesh = createVegetationTestMesh(WEED_INSTANCE_COUNT);
