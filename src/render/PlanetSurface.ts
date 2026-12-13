@@ -7,7 +7,7 @@ import type { Cell, GoldbergMeshData } from "../types";
 import { colorForCell } from "./cellVisualAppearance";
 import { createLandSurfaceMaterial, createWaterSurfaceMaterial } from "./surfaceCellMaterial";
 
-const RADIUS = 1.12;
+export const SURFACE_RADIUS = 1.12;
 const sand = new Color("#efd094");
 const shallows = new Color("#64dccc");
 const depths = new Color("#0b597b");
@@ -93,9 +93,9 @@ export class PlanetSurface {
     const size = this.directions.length;
     // 陸と水面を同じ量だけ下げ、湖岸の位置とセル間の連続性を保つ。
     const bevelDepth = faces.reduce((sum, face) => sum + face.inradius, 0) / faces.length * 0.08;
-    this.baseRadii = new Float64Array(size).fill(RADIUS);
+    this.baseRadii = new Float64Array(size).fill(SURFACE_RADIUS);
     for (const outline of this.outlines) {
-      for (const i of outline) this.baseRadii[i] = RADIUS - bevelDepth;
+      for (const i of outline) this.baseRadii[i] = SURFACE_RADIUS - bevelDepth;
     }
     this.elevations = new Float64Array(faces.length).fill(NaN);
     this.heights = new Float64Array(size);
@@ -154,7 +154,7 @@ export class PlanetSurface {
     const tint = new Color();
     for (let i = 0; i < h.length; i++) {
       const { r, g, b } = colors[i];
-      const shade = this.baseRadii[i] < RADIUS ? 0.7 : 1;
+      const shade = this.baseRadii[i] < SURFACE_RADIUS ? 0.7 : 1;
       land.attributes.color.setXYZ(i, r * shade, g * shade, b * shade);
       if (!changed) continue;
       const { x, y, z } = this.directions[i];
@@ -195,7 +195,7 @@ export class PlanetSurface {
       c.fromBufferAttribute(attributes.position, indices[3 * t + 2]);
       if (ray.intersectTriangle(a, b, c, false, hit)) return hit.length();
     }
-    return RADIUS + this.heights[cellId];
+    return SURFACE_RADIUS + this.heights[cellId];
   }
 
   dispose() {

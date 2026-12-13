@@ -1,6 +1,5 @@
 import {
   AmbientLight,
-  Color,
   DirectionalLight,
   Group,
   PCFShadowMap,
@@ -12,6 +11,7 @@ import {
 } from "three/webgpu";
 import { Inspector } from "three/addons/inspector/Inspector.js";
 
+import { setupAtmosphere } from "./atmosphere";
 import { GoldbergCameraControls } from "./GoldbergCameraControls";
 import { PlanetSurface } from "./PlanetSurface";
 import {
@@ -66,7 +66,6 @@ class SimulationSceneController implements SimulationScene {
     cells: Cell[]
   ) {
     this.mount = mount;
-    this.scene.background = new Color("#06131f");
 
     this.camera = new PerspectiveCamera(45, 1, 0.1, 100);
     this.camera.position.set(0, 0, 4.4);
@@ -105,6 +104,7 @@ class SimulationSceneController implements SimulationScene {
 
     const ambient = new AmbientLight("#ffffff", 0.35);
     this.scene.add(this.sun, ambient);
+    setupAtmosphere(this.scene, this.sun);
 
     const group = new Group();
     this.scene.add(group);
