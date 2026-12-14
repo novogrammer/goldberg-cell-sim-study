@@ -17,12 +17,7 @@ export function createAppLayout(
     <div class="app-shell" data-mode="view">
       <div class="viewport" data-role="viewport"></div>
       <header class="brand">
-        <!-- createGoldbergMesh(1) の第 0 面を正面にした正投影。手前の 6 面の辺のみ。 -->
-        <svg viewBox="0 0 32 32" aria-hidden="true">
-          <path d="M16 1.5 24.523 4.269 29.79 11.519 29.79 20.481 24.523 27.731 16 30.5 7.477 27.731 2.21 20.481 2.21 11.519 7.477 4.269Z"/>
-          <path d="M16 7.039 24.523 13.231 21.267 23.25 10.733 23.25 7.477 13.231Z"/>
-          <path d="M16 7.039L16 1.5 M24.523 13.231L29.79 11.519 M21.267 23.25L24.523 27.731 M10.733 23.25L7.477 27.731 M7.477 13.231L2.21 11.519"/>
-        </svg>
+        <img src="./favicon.svg" alt="" width="28" height="28" />
         <h1>Goldberg Cell Simulation</h1>
       </header>
 
