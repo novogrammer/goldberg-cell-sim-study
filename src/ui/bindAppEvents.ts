@@ -26,7 +26,9 @@ class AppEventController {
     this.bindElement(this.elements.rotateButton, "click", this.onToggleAutoRotate);
     this.bindElement(this.elements.stepButton, "click", this.onStep);
     this.bindElement(this.elements.randomizeButton, "click", this.onRandomize);
-    this.bindElement(this.elements.brushSelect, "change", this.onBrushChange);
+    this.bindElement(this.elements.landButton, "click", () => this.handlers.onSetBrush("land"));
+    this.bindElement(this.elements.waterButton, "click", () => this.handlers.onSetBrush("water"));
+    this.bindElement(this.elements.deselectButton, "click", () => this.handlers.onDeselect());
     this.bindElement(this.elements.speedSlider, "input", this.onSpeedInput);
     this.bindElement(this.canvasElement, "pointermove", this.onPointerMove);
     this.bindElement(this.canvasElement, "pointerleave", this.onPointerLeave);
@@ -100,10 +102,6 @@ class AppEventController {
 
   private onRandomize() {
     this.handlers.onRandomize();
-  }
-
-  private onBrushChange() {
-    this.handlers.onSetBrush(this.elements.brushSelect.value as "water" | "land");
   }
 
   private onSpeedInput() {

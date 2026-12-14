@@ -1,5 +1,4 @@
-import type { AppElements } from "./types";
-import type { HudState } from "./types";
+import type { AppElements, HudState } from "./types";
 import { updateHud } from "./updateHud";
 
 interface AppLayoutData {
@@ -7,7 +6,6 @@ interface AppLayoutData {
   pentagonCount: number;
   hexagonCount: number;
   frequency: number;
-  speed: number;
 }
 
 export function createAppLayout(
@@ -17,129 +15,89 @@ export function createAppLayout(
 ): AppElements {
   root.innerHTML = `
     <div class="app-shell" data-mode="view">
-      <div class="hud">
-        <div class="hero-block">
-          <p class="eyebrow">Planetary Cell Study</p>
-          <h1>Shape rivers. Watch biomes spread.</h1>
-          <p class="hero-copy">
-            Orbit the sphere, repaint terrain, and inspect how local water conditions reshape each cell.
-          </p>
-          <dl class="hero-stats" aria-label="Mesh summary">
-            <div>
-              <dt>Cells</dt>
-              <dd data-stat="cells">${data.cellCount}</dd>
-            </div>
-            <div>
-              <dt>Pentagons</dt>
-              <dd data-stat="pentagons">${data.pentagonCount}</dd>
-            </div>
-            <div>
-              <dt>Frequency</dt>
-              <dd data-stat="frequency">${data.frequency}</dd>
-            </div>
-          </dl>
-          <a
-            class="hero-link"
-            href="https://github.com/novogrammer/goldberg-cell-sim-study"
-            target="_blank"
-            rel="noreferrer"
-          >
-            View Source on GitHub
-          </a>
+      <div class="viewport" data-role="viewport"></div>
+      <header class="brand">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M16 1.5 29 9v14L16 30.5 3 23V9Z M16 8l7.5 5.5-3 9h-9l-3-9Z M16 1.5V8 M3 9l5.5 4.5 M29 9l-5.5 4.5 M3 23l8.5-.5 M29 23l-8.5-.5 M16 30.5l-4.5-8h9Z"/>
+        </svg>
+        <h1>Goldberg Cell Simulation</h1>
+      </header>
+
+      <div class="tools">
+        <div class="segments" role="group" aria-label="Mode">
+          <button type="button" data-action="view-mode">View</button>
+          <button type="button" data-action="paint-mode">Paint</button>
         </div>
-        <section class="panel" data-panel="simulation">
-          <div class="panel-header">
-            <div>
-              <p class="panel-eyebrow">Active Tools</p>
-              <h2>Planet Tools</h2>
-            </div>
-          </div>
-          <p class="panel-copy">
-            Keep the scene playable, then open the mesh details only when you need the topology.
-          </p>
-          <div class="controls">
-            <button type="button" data-action="toggle">Pause</button>
-            <button type="button" data-action="step">Step</button>
-            <button type="button" data-action="randomize">Randomize</button>
-            <label>
-              <span>Steps / sec</span>
-              <input type="range" min="1" max="24" step="1" value="${data.speed}" data-action="speed" />
-            </label>
-          </div>
-          <details class="details-panel">
-            <summary>Mesh details</summary>
-            <dl class="stat-grid stat-grid-compact">
-              <div><dt>Rule</dt><dd>Water + vegetation locality</dd></div>
-              <div><dt>Hexagons</dt><dd data-stat="hexagons">${data.hexagonCount}</dd></div>
-            </dl>
-          </details>
-        </section>
-      </div>
-      <div class="viewport-frame">
-        <div class="viewport-overlay">
-          <div class="viewport-overlay-top">
-            <section class="overlay-card overlay-tool">
-              <div class="overlay-card-header">
-                <div>
-                  <p class="overlay-eyebrow">Mode</p>
-                  <h2 data-stat="tool-mode"></h2>
-                </div>
-                <span class="overlay-badge" data-stat="paint-state"></span>
-              </div>
-              <div class="overlay-section">
-                <div class="segmented" role="group" aria-label="Mode switch">
-                  <button type="button" data-action="view-mode" aria-pressed="true">View</button>
-                  <button type="button" data-action="paint-mode" aria-pressed="false">Paint</button>
-                </div>
-                <p class="overlay-copy" data-stat="tool-mode-detail"></p>
-              </div>
-              <div class="overlay-section">
-                <div class="overlay-section-header">
-                  <span class="overlay-label">Paint</span>
-                  <span class="overlay-value" data-stat="brush-state"></span>
-                </div>
-                <label class="overlay-field">
-                  <span>Brush</span>
-                  <select data-action="brush">
-                    <option value="land">land</option>
-                    <option value="water">water</option>
-                  </select>
-                </label>
-              </div>
-            </section>
-            <section class="overlay-card overlay-viewport-status">
-              <div class="overlay-card-header">
-                <div>
-                  <p class="overlay-eyebrow">Camera</p>
-                  <h2>Orbit</h2>
-                </div>
-                <span class="overlay-badge" data-stat="camera-state"></span>
-              </div>
-              <div class="overlay-section">
-                <span class="overlay-value" data-stat="rotation-state"></span>
-                <button type="button" class="overlay-button" data-action="rotate"></button>
-                <p class="overlay-copy" data-stat="viewport-hint"></p>
-              </div>
-            </section>
-          </div>
-          <div class="viewport-selection-card" data-state="empty">
-            <p class="viewport-selection-title" data-stat="selection-state"></p>
-            <dl class="viewport-selection-grid">
-              <div><dt>Selected</dt><dd data-stat="selected"></dd></div>
-              <div><dt>Terrain</dt><dd data-stat="terrain"></dd></div>
-              <div><dt>Moisture</dt><dd data-stat="moisture"></dd></div>
-              <div><dt>Vegetation</dt><dd data-stat="vegetation"></dd></div>
-              <div><dt>Water Adj.</dt><dd data-stat="water-adj"></dd></div>
-              <div><dt>Fertility</dt><dd data-stat="fertility"></dd></div>
-              <div><dt>Elevation</dt><dd data-stat="elevation"></dd></div>
-              <div><dt>Geology</dt><dd data-stat="geology"></dd></div>
-              <div><dt>Cloud Cover</dt><dd data-stat="cloud-cover"></dd></div>
-              <div><dt>Water Vapor</dt><dd data-stat="water-vapor"></dd></div>
-            </dl>
-          </div>
+        <div class="segments" role="group" aria-label="Brush" hidden>
+          <button type="button" data-action="land">Land</button>
+          <button type="button" data-action="water">Water</button>
         </div>
-        <div class="viewport" data-role="viewport"></div>
       </div>
+
+      <div class="utilities">
+        <button type="button" data-action="rotate" title="Auto Rotate" aria-label="Auto Rotate">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M4 10c-5 3-3 6 8 6 10 0 14-4 8-6m-2 3 2-3 3 1"/></svg>
+          <span>Auto Rotate</span>
+        </button>
+        <button type="button" popovertarget="info" title="Controls & mesh" aria-label="Controls & mesh">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.5"/></svg>
+        </button>
+        <a href="https://github.com/novogrammer/goldberg-cell-sim-study" target="_blank" rel="noreferrer"
+          aria-label="Source on GitHub" title="Source on GitHub">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21v-3c-4 1-4-2-6-2m12 5v-3c0-1 0-2-1-2.5 3-.4 6-1.7 6-6 0-1.5-.5-2.6-1.5-3.6.3-1.3.3-2.4-.1-3.4-1.5 0-3 1-4 1.6a12 12 0 0 0-5 0C8.4 3.5 7 2.5 5.5 2.5c-.4 1-.4 2-.1 3.4A5 5 0 0 0 4 9.5c0 4.3 3 5.6 6 6C9 16 9 17 9 18"/></svg>
+        </a>
+      </div>
+      <section id="info" popover aria-label="Controls and mesh">
+        <h2>Controls</h2>
+        <dl>
+          <div><dt>Orbit</dt><dd>Drag</dd></div>
+          <div><dt>Zoom</dt><dd>Scroll</dd></div>
+          <div><dt>Select / deselect</dt><dd>Click</dd></div>
+          <div><dt>Paint</dt><dd>Click or drag</dd></div>
+        </dl>
+        <p>Paint pauses playback and locks the camera. Randomize resets terrain edits.</p>
+        <h2>Mesh details</h2>
+        <dl>
+          <div><dt>Cells</dt><dd data-stat="cells">${data.cellCount}</dd></div>
+          <div><dt>Pentagons</dt><dd data-stat="pentagons">${data.pentagonCount}</dd></div>
+          <div><dt>Hexagons</dt><dd data-stat="hexagons">${data.hexagonCount}</dd></div>
+          <div><dt>Frequency</dt><dd data-stat="frequency">${data.frequency}</dd></div>
+        </dl>
+      </section>
+
+      <section class="playback" aria-label="Simulation">
+        <button type="button" data-action="toggle"></button>
+        <button type="button" data-action="step" aria-label="Step" title="Step">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l10-7zM19 5v14"/></svg><span>Step</span>
+        </button>
+        <label>
+          <input type="range" aria-label="Steps per second" min="1" max="24" step="1" data-action="speed" />
+          <span><span data-stat="speed"></span> steps/s</span>
+        </label>
+        <button type="button" data-action="randomize" aria-label="Randomize" title="Randomize and reset terrain edits">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2c2 0 3-1 5-4m4-5c1.5-2 2-3 4-3h3m-3-3 3 3-3 3"/></svg><span>Randomize</span>
+        </button>
+      </section>
+
+      <aside class="viewport-selection-card" aria-label="Selected cell" hidden>
+        <div class="cell-heading">
+          <h2 data-stat="selected"></h2>
+          <button type="button" data-action="deselect" aria-label="Deselect cell" title="Deselect cell">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <dl>
+          <div><dt>Terrain</dt><dd data-stat="terrain"></dd></div>
+          <div><dt>Moisture</dt><dd data-stat="moisture"></dd></div>
+          <div><dt>Vegetation</dt><dd data-stat="vegetation"></dd></div>
+          <div><dt>Water Adj.</dt><dd data-stat="water-adj"></dd></div>
+          <div><dt>Fertility</dt><dd data-stat="fertility"></dd></div>
+          <div><dt>Elevation</dt><dd data-stat="elevation"></dd></div>
+          <div><dt>Geology</dt><dd data-stat="geology"></dd></div>
+          <div><dt>Cloud Cover</dt><dd data-stat="cloud-cover"></dd></div>
+          <div><dt>Water Vapor</dt><dd data-stat="water-vapor"></dd></div>
+        </dl>
+      </aside>
     </div>
   `;
 
@@ -151,19 +109,14 @@ export function createAppLayout(
   const paintModeButton = root.querySelector<HTMLButtonElement>("[data-action='paint-mode']");
   const stepButton = root.querySelector<HTMLButtonElement>("[data-action='step']");
   const randomizeButton = root.querySelector<HTMLButtonElement>("[data-action='randomize']");
-  const brushSelect = root.querySelector<HTMLSelectElement>("[data-action='brush']");
+  const brushGroup = root.querySelector<HTMLElement>('[aria-label="Brush"]');
+  const landButton = root.querySelector<HTMLButtonElement>('[data-action="land"]');
+  const waterButton = root.querySelector<HTMLButtonElement>('[data-action="water"]');
+  const deselectButton = root.querySelector<HTMLButtonElement>('[data-action="deselect"]');
+  const speedStat = root.querySelector<HTMLElement>('[data-stat="speed"]');
   const speedSlider = root.querySelector<HTMLInputElement>("[data-action='speed']");
-  const simulationPanel = root.querySelector<HTMLElement>("[data-panel='simulation']");
   const viewportSelectionCard = root.querySelector<HTMLElement>(".viewport-selection-card");
   const selectedStat = root.querySelector<HTMLElement>("[data-stat='selected']");
-  const toolModeStat = root.querySelector<HTMLElement>("[data-stat='tool-mode']");
-  const toolModeDetailStat = root.querySelector<HTMLElement>("[data-stat='tool-mode-detail']");
-  const cameraStateStat = root.querySelector<HTMLElement>("[data-stat='camera-state']");
-  const brushStateStat = root.querySelector<HTMLElement>("[data-stat='brush-state']");
-  const rotationStateStat = root.querySelector<HTMLElement>("[data-stat='rotation-state']");
-  const paintStateStat = root.querySelector<HTMLElement>("[data-stat='paint-state']");
-  const selectionStateStat = root.querySelector<HTMLElement>("[data-stat='selection-state']");
-  const viewportHintStat = root.querySelector<HTMLElement>("[data-stat='viewport-hint']");
   const terrainStat = root.querySelector<HTMLElement>("[data-stat='terrain']");
   const moistureStat = root.querySelector<HTMLElement>("[data-stat='moisture']");
   const vegetationStat = root.querySelector<HTMLElement>("[data-stat='vegetation']");
@@ -183,19 +136,14 @@ export function createAppLayout(
     !paintModeButton ||
     !stepButton ||
     !randomizeButton ||
-    !brushSelect ||
+    !brushGroup ||
+    !landButton ||
+    !waterButton ||
+    !deselectButton ||
+    !speedStat ||
     !speedSlider ||
-    !simulationPanel ||
     !viewportSelectionCard ||
     !selectedStat ||
-    !toolModeStat ||
-    !toolModeDetailStat ||
-    !cameraStateStat ||
-    !brushStateStat ||
-    !rotationStateStat ||
-    !paintStateStat ||
-    !selectionStateStat ||
-    !viewportHintStat ||
     !terrainStat ||
     !moistureStat ||
     !vegetationStat ||
@@ -218,19 +166,14 @@ export function createAppLayout(
     paintModeButton,
     stepButton,
     randomizeButton,
-    brushSelect,
+    brushGroup,
+    landButton,
+    waterButton,
+    deselectButton,
+    speedStat,
     speedSlider,
-    simulationPanel,
     viewportSelectionCard,
     selectedStat,
-    toolModeStat,
-    toolModeDetailStat,
-    cameraStateStat,
-    brushStateStat,
-    rotationStateStat,
-    paintStateStat,
-    selectionStateStat,
-    viewportHintStat,
     terrainStat,
     moistureStat,
     vegetationStat,

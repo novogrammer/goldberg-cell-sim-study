@@ -158,6 +158,9 @@ class SimulationSceneController implements SimulationScene {
 
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
+    // 縦長では左右、低い画面では再生バーの余白を確保する。
+    const availableHeight = Math.max(0.5, 1 - 132 / height);
+    this.camera.zoom = Math.min(1, this.camera.aspect * 1.25, availableHeight / 0.75);
     this.camera.updateProjectionMatrix();
   }
 

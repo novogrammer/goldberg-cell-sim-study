@@ -13,8 +13,7 @@ function createElements() {
     cellCount: 42,
     pentagonCount: 12,
     hexagonCount: 30,
-    frequency: 10,
-    speed: 6
+    frequency: 10
   }, {
     isPaintMode: false,
     isPlaying: true,
@@ -44,6 +43,7 @@ function createHandlers(): AppEventHandlers {
     onCanvasPaintStart: vi.fn(),
     onCanvasPaintMove: vi.fn(),
     onCanvasPaintEnd: vi.fn(),
+    onDeselect: vi.fn(),
     onCanvasSelect: vi.fn(),
     onCanvasRotate: vi.fn(),
     onCanvasCameraDragChange: vi.fn(),
@@ -88,7 +88,7 @@ describe("bindAppEvents", () => {
     document.body.innerHTML = "";
   });
 
-  it("button, select, range の操作を対応 handler に配線する", () => {
+  it("button, range の操作を対応 handler に配線する", () => {
     const elements = createElements();
     const canvas = document.createElement("canvas");
     attachPointerCaptureStubs(canvas);
@@ -102,8 +102,9 @@ describe("bindAppEvents", () => {
     elements.rotateButton.click();
     elements.stepButton.click();
     elements.randomizeButton.click();
-    elements.brushSelect.value = "water";
-    elements.brushSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    elements.landButton.click();
+    elements.waterButton.click();
+    elements.deselectButton.click();
     elements.speedSlider.value = "11";
     elements.speedSlider.dispatchEvent(new Event("input", { bubbles: true }));
 
@@ -113,7 +114,9 @@ describe("bindAppEvents", () => {
     expect(handlers.onToggleAutoRotate).toHaveBeenCalledTimes(1);
     expect(handlers.onStep).toHaveBeenCalledTimes(1);
     expect(handlers.onRandomize).toHaveBeenCalledTimes(1);
-    expect(handlers.onSetBrush).toHaveBeenCalledWith("water");
+    expect(handlers.onSetBrush).toHaveBeenNthCalledWith(1, "land");
+    expect(handlers.onSetBrush).toHaveBeenNthCalledWith(2, "water");
+    expect(handlers.onDeselect).toHaveBeenCalledOnce();
     expect(handlers.onSetSpeed).toHaveBeenCalledWith(11);
 
     cleanup();

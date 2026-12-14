@@ -58,8 +58,7 @@ class AppController {
       cellCount: this.appState.cells.length,
       pentagonCount: this.meshData.pentagonCount,
       hexagonCount: this.meshData.hexagonCount,
-      frequency: this.meshData.frequency,
-      speed: this.appState.speed
+      frequency: this.meshData.frequency
     }, this.buildHudState());
 
     this.view = createSimulationView(
@@ -211,6 +210,11 @@ class AppController {
       },
       onCanvasPaintEnd: () => {
         this.appState.lastPaintedCellId = null;
+      },
+      onDeselect: () => {
+        this.appState.selectedCellId = null;
+        this.view.setSelectedCell(null);
+        this.refreshHud();
       },
       onCanvasSelect: (clientX, clientY) => {
         const pickedCellId = this.view.pickCellAtClientPoint(clientX, clientY);

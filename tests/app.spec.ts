@@ -90,10 +90,13 @@ test('Goldberg シミュレーション画面が表示される', async ({ page 
   await page.goto('/');
 
   await expect(
-    page.getByRole('heading', { name: 'Shape rivers. Watch biomes spread.' })
+    page.getByRole('heading', { name: 'Goldberg Cell Simulation' })
   ).toBeVisible();
   await expect(page.locator('canvas')).toBeVisible();
-  await expect(page.getByText('Planetary Cell Study')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Brush' })).toBeHidden();
+  await expect(page.locator('[data-stat="frequency"]')).toBeHidden();
+  await clickControl(page.getByRole('button', { name: 'Controls & mesh' }));
+  await expect(page.locator('[data-stat="frequency"]')).toBeVisible();
   await expect(page.locator('[data-stat="frequency"]')).toHaveText('10');
 });
 
@@ -198,10 +201,10 @@ test('同じ地点を水場と土地に塗り替えると選択セルの標高�
   // 先に土地に揃えて、初期配置に依存せず両方向の変更を検証する。
   await page.evaluate(p => window.__goldbergTestState?.paintStroke([p]), point);
   for (const [kind, elevation] of [['water', '0.20'], ['land', '0.40']] as const) {
-    await page.locator('[data-action="brush"]').selectOption(kind);
+    await clickControl(page.locator(`[data-action="${kind}"]`));
     await page.evaluate(p => window.__goldbergTestState?.paintStroke([p]), point);
     await expect(page.locator('[data-stat="terrain"]')).toHaveText(kind);
-    await expect(page.locator('[data-stat="selected"]')).toHaveText('cell ' + point.cellId);
+    await expect(page.locator('[data-stat="selected"]')).toHaveText('Cell ' + point.cellId);
     await expect(page.locator('[data-stat="elevation"]')).toHaveText(elevation);
   }
 });

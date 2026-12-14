@@ -13,8 +13,7 @@ function createTestElements(initialHudState: HudState) {
     cellCount: 42,
     pentagonCount: 12,
     hexagonCount: 30,
-    frequency: 10,
-    speed: initialHudState.speed
+    frequency: 10
   }, initialHudState);
 
   return { root, elements };
@@ -39,17 +38,14 @@ describe("updateHud", () => {
     updateHud(elements, initialHudState);
 
     expect(elements.appShell.dataset.mode).toBe("view");
-    expect(elements.toolModeStat.textContent).toBe("View");
-    expect(elements.cameraStateStat.textContent).toBe("Free");
-    expect(elements.paintStateStat.textContent).toBe("Surveying");
-    expect(elements.viewportHintStat.textContent).toBe("Drag to orbit. Scroll to zoom.");
     expect(elements.toggleButton.textContent).toBe("Pause");
-    expect(elements.rotateButton.textContent).toBe("Auto Rotate");
     expect(elements.viewModeButton.getAttribute("aria-pressed")).toBe("true");
     expect(elements.paintModeButton.getAttribute("aria-pressed")).toBe("false");
-    expect(elements.viewportSelectionCard.dataset.state).toBe("empty");
-    expect(elements.selectedStat.textContent).toBe("none");
-    expect(elements.terrainStat.textContent).toBe("-");
+    expect(elements.viewportSelectionCard.hidden).toBe(true);
+    expect(elements.brushGroup.hidden).toBe(true);
+    expect(elements.speedStat.textContent).toBe("6");
+    updateHud(elements, { ...initialHudState, autoRotate: true });
+    expect(elements.rotateButton.getAttribute("aria-pressed")).toBe("true");
     expect(elements.speedSlider.disabled).toBe(false);
   });
 
@@ -78,21 +74,18 @@ describe("updateHud", () => {
     updateHud(elements, initialHudState);
 
     expect(elements.appShell.dataset.mode).toBe("paint");
-    expect(elements.toolModeStat.textContent).toBe("Paint");
-    expect(elements.cameraStateStat.textContent).toBe("Locked");
-    expect(elements.paintStateStat.textContent).toBe("Editing");
-    expect(elements.viewportHintStat.textContent).toContain("Brush water.");
     expect(elements.toggleButton.textContent).toBe("Play");
-    expect(elements.rotateButton.textContent).toBe("Stop Rotation");
     expect(elements.viewModeButton.getAttribute("aria-pressed")).toBe("false");
     expect(elements.paintModeButton.getAttribute("aria-pressed")).toBe("true");
     expect(elements.toggleButton.disabled).toBe(true);
     expect(elements.rotateButton.disabled).toBe(true);
     expect(elements.speedSlider.disabled).toBe(true);
     expect(elements.speedSlider.value).toBe("9");
-    expect(elements.viewportSelectionCard.dataset.state).toBe("active");
-    expect(elements.selectedStat.textContent).toBe("cell 7");
-    expect(elements.selectionStateStat.textContent).toBe("Painting cell 7");
+    expect(elements.viewportSelectionCard.hidden).toBe(false);
+    expect(elements.brushGroup.hidden).toBe(false);
+    expect(elements.waterButton.getAttribute("aria-pressed")).toBe("true");
+    expect(elements.landButton.getAttribute("aria-pressed")).toBe("false");
+    expect(elements.selectedStat.textContent).toBe("Cell 7");
     expect(elements.terrainStat.textContent).toBe("water");
     expect(elements.cloudCoverStat.textContent).toBe("0.37");
     expect(elements.waterVaporStat.textContent).toBe("0.64");
