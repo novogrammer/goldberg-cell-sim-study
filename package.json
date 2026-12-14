@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "generate:ogp": "node scripts/generate-ogp.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "npm run test:unit && npm run test:e2e",

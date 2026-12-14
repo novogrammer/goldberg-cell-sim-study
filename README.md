@@ -50,6 +50,16 @@ npm run dev
 
 Vite の開発サーバーが立ち上がります。
 
+## OGP 画像の再生成
+
+`http://localhost:5173/` で開発サーバーを起動したまま、別のターミナルで実行します。初回は必要に応じて `npx playwright install chromium` を実行してください。
+
+```bash
+npm run generate:ogp
+```
+
+[撮影スクリプト](scripts/generate-ogp.mjs) が Chromium でシード 1 の初期状態から 1 ステップ進め、カメラと水面・植生のアニメーション時刻を固定して `public/ogp.png`（1200×630）を上書きします。通常のビルドでは再撮影しません。
+
 ## テスト
 
 - `npm run test:unit` — Vitest でメッシュの位相、環境の更新、編集、描画用データ、UI を検証します。
