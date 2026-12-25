@@ -2,6 +2,7 @@ import {
   BufferAttribute, BufferGeometry, CubicBezierCurve3, DynamicDrawUsage, Float32BufferAttribute,
   MathUtils, Mesh, Vector3
 } from "three/webgpu";
+import { surfaceWaterDepth } from "../sim/surfaceWater";
 import type { Cell, CellFaceGeometry } from "../types";
 import { SURFACE_RADIUS, type PlanetSurface, type SurfaceSamples } from "./PlanetSurface";
 import { createWaterSurfaceMaterial } from "./surfaceCellMaterial";
@@ -11,16 +12,31 @@ const ROWS = SEGMENTS + 1;
 const FLOATS_PER_STRIP = ROWS * 9;
 const INDICES_PER_STRIP = SEGMENTS * 12;
 const LIFT = 0.001;
+const FLOW_HIGH = 0.000012;
+const FLOW_LOW = 0.000008;
+const OUTLET_MARGIN = 0.00001;
 
 function jitter(id: number) {
   const value = Math.sin((id + 1) * 12.9898) * 43758.5453;
   return 2 * (value - Math.floor(value)) - 1;
 }
 
-function downstream(cell: Cell, cells: Cell[]) {
+function waterLevel(cell: Cell) {
+  return cell.elevation + surfaceWaterDepth(cell.waterVolume, cell.area);
+}
+
+function displayTarget(cell: Cell, cells: Cell[], previous: number) {
   const out = cell.surfaceOutflow;
-  return out && out.volume > 1e-5 * cell.area && cell.elevation > cells[out.targetId].elevation
-    ? out.targetId : -1;
+  if (!out || cell.elevation <= cells[out.targetId].elevation) return -1;
+  // 流量の判定は流出元ごと。流出先が変わっても表示中は下限を使う。
+  if (previous < 0) return out.volume >= FLOW_HIGH * cell.area ? out.targetId : -1;
+  if (out.volume <= FLOW_LOW * cell.area) return -1;
+  if (previous === out.targetId) return previous;
+
+  // 移動後の水位を比較する。実際の流出先・体積は変更しない。
+  const oldLevel = waterLevel(cells[previous]);
+  return oldLevel < waterLevel(cell) && oldLevel <= waterLevel(cells[out.targetId]) + OUTLET_MARGIN
+    ? previous : out.targetId;
 }
 
 interface RiverStrip extends SurfaceSamples {
@@ -48,7 +64,7 @@ export class RiverPaths {
         .normalize(),
       elevation: NaN, incoming: 0, main: -1, target: -1, strip: null as RiverStrip | null
     }));
-    this.targets = new Int32Array(faces.length);
+    this.targets = new Int32Array(faces.length).fill(-1);
     this.maxHalfWidth = 0.12 * faces.reduce((sum, face) => sum + face.inradius, 0) / faces.length;
     this.halfWidths = new Float64Array(faces.length);
     this.widthChanged = new Uint8Array(faces.length);
@@ -90,22 +106,23 @@ export class RiverPaths {
   sync(cells: Cell[]) {
     let terrainChanged = false;
     for (const cell of cells) {
-      this.targets[cell.id] = downstream(cell, cells);
+      // Paint で以前の描画先だけが編集された場合も、その経路の履歴を破棄する。
+      const previous = this.targets[cell.id];
+      const reset = this.paths[cell.id].elevation !== cell.elevation ||
+        (previous >= 0 && this.paths[previous].elevation !== cells[previous].elevation);
+      this.targets[cell.id] = displayTarget(cell, cells, reset ? -1 : previous);
       // セル直径に対する幅を 0.5% 刻みにし、微小な流量変化での再投影を避ける。
       const ratio = this.targets[cell.id] < 0 ? 0
         : Math.max(0.02, Math.min(0.12, Math.round(75 * Math.sqrt(cell.surfaceOutflow!.volume) * 200) / 200));
       const halfWidth = ratio * this.faces[cell.id].inradius;
       this.widthChanged[cell.id] = Number(halfWidth !== this.halfWidths[cell.id]);
       this.halfWidths[cell.id] = halfWidth;
-      const path = this.paths[cell.id];
-      if (path.elevation !== cell.elevation) {
-        terrainChanged = true;
-        path.elevation = cell.elevation;
-      }
+      if (reset) terrainChanged = true;
     }
     let changed = terrainChanged;
     for (const { id, neighbors } of cells) {
       const path = this.paths[id];
+      path.elevation = cells[id].elevation;
       const target = this.targets[id];
       let resized = this.widthChanged[id];
       let incoming = 0;

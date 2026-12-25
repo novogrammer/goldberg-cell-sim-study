@@ -185,3 +185,74 @@ it("深く水没した流路を省き、水が引いたら流出先と幅が同�
     surface.dispose();
   }
 });
+
+it("表示中だけ中間流量を維持し、上下のしきい値と流出なしで切り替える", () => {
+  const { a, center, rivers, surface, sync } = setup();
+  try {
+    const visible = (flow: number) => {
+      a.surfaceOutflow = { targetId: center.id, volume: flow * a.area };
+      sync();
+      return rivers.mesh.visible;
+    };
+    expect(visible(1e-5)).toBe(false);
+    expect(visible(1.2e-5)).toBe(true);
+    expect(visible(1e-5)).toBe(true);
+    expect(visible(0.8e-5)).toBe(false);
+    expect(visible(1e-5)).toBe(false);
+    expect(visible(1.2e-5)).toBe(true);
+    a.surfaceOutflow = null;
+    sync();
+    expect(visible(1e-5)).toBe(false);
+  } finally {
+    rivers.dispose();
+    surface.dispose();
+  }
+});
+
+it("水位差の小さい流出先変更は描画だけ保留し、許容幅を超えたら切り替える", () => {
+  const { a, b, center, rivers, surface, sync } = setup();
+  try {
+    center.elevation = 0.6;
+    a.elevation = b.elevation = 0.4;
+    center.waterVolume = a.waterVolume = b.waterVolume = 0;
+    const volume = 2e-5 * center.area;
+    center.surfaceOutflow = { targetId: a.id, volume };
+    const original = sync();
+    center.surfaceOutflow = { targetId: b.id, volume };
+    a.waterVolume = a.area * (0.01 + 0.000009);
+    expect(sync()).toEqual(original);
+    expect(center.surfaceOutflow).toEqual({ targetId: b.id, volume });
+    a.waterVolume = a.area * (0.01 + 0.000011);
+    const redirected = sync();
+    expect(redirected).not.toEqual(original);
+    center.surfaceOutflow = { targetId: a.id, volume };
+    expect(sync()).toEqual(redirected);
+    // 前回の描画先が自セルと同じ水位以上なら、差が小さくても維持しない。
+    a.waterVolume = a.area * (0.01 + 0.199995);
+    b.waterVolume = b.area * (0.01 + 0.200001);
+    expect(sync()).toEqual(original);
+  } finally {
+    rivers.dispose();
+    surface.dispose();
+  }
+});
+
+it("描画上の旧流出先だけが編集されたら実際の流出先で判定し直す", () => {
+  const { a, b, center, rivers, surface, sync } = setup();
+  try {
+    center.elevation = 0.6;
+    a.elevation = b.elevation = 0.4;
+    center.waterVolume = a.waterVolume = b.waterVolume = 0;
+    center.surfaceOutflow = { targetId: a.id, volume: 2e-5 * center.area };
+    const original = sync();
+    center.surfaceOutflow = { targetId: b.id, volume: 1e-5 * center.area };
+    expect(sync()).toHaveLength(original.length);
+    a.elevation = 0.35;
+    expect(sync()).toHaveLength(0);
+    center.surfaceOutflow.volume = 2e-5 * center.area;
+    expect(sync()).toHaveLength(original.length);
+  } finally {
+    rivers.dispose();
+    surface.dispose();
+  }
+});
