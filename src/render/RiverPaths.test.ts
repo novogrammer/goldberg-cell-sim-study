@@ -1,0 +1,116 @@
+import { Data3DTexture, Vector3 } from "three/webgpu";
+import { expect, it } from "vitest";
+import { createGoldbergMesh } from "../sim/goldberg";
+import { PlanetSurface } from "./PlanetSurface";
+import { RiverPaths } from "./RiverPaths";
+
+function setup() {
+  const mesh = createGoldbergMesh(3);
+  const { cells } = mesh;
+  const center = cells.find(c => c.isPentagon)!;
+  const [a, b, end] = center.neighbors.map(id => cells[id]);
+  for (const c of cells) c.elevation = 0.6;
+  center.elevation = 0.5;
+  end.elevation = 0.4;
+  const surface = new PlanetSurface(mesh, new Data3DTexture());
+  const rivers = new RiverPaths(mesh.geometry.faces, surface);
+  const sync = () => {
+    surface.sync(cells);
+    rivers.sync(cells);
+    const geometry = rivers.mesh.geometry;
+    const index = geometry.getIndex()!;
+    const size = geometry.drawRange.count;
+    const points = Array.from({ length: size ? index.getX(size - 1) + 1 : 0 }, (_, i) =>
+      new Vector3().fromBufferAttribute(geometry.attributes.position, i));
+    expect(points.every(p => Number.isFinite(p.length()))).toBe(true);
+    return points;
+  };
+  return { a, b, center, end, rivers, surface, sync };
+}
+
+it("五角形で合流し、各共有辺の通過点と合流点が一致する", () => {
+  const { a, b, center, end, rivers, surface, sync } = setup();
+  try {
+    a.surfaceOutflow = { targetId: center.id, volume: 0.002 };
+    b.surfaceOutflow = { targetId: center.id, volume: 0.001 };
+    center.surfaceOutflow = { targetId: end.id, volume: 0.003 };
+    const points = sync();
+    expect(rivers.mesh.visible).toBe(true);
+    const strip = points.length / 6;
+    // 各共有辺で両岸と中央が逆順に一致し、本流は合流点でも同じ断面を共有する。
+    const starts: Vector3[][] = [], ends: Vector3[][] = [];
+    for (let i = 0; i < points.length; i += strip) {
+      starts.push(points.slice(i, i + 3));
+      ends.push(points.slice(i + strip - 3, i + strip));
+    }
+    for (const [left, mid, right] of ends) {
+      expect(left.distanceTo(right)).toBeGreaterThan(0);
+      expect(ends).toContainEqual([right, mid, left]);
+    }
+    const trunk = starts.filter(([left, , right]) => !left.equals(right));
+    expect(trunk).toHaveLength(2);
+    expect(trunk[0]).toEqual([...trunk[1]].reverse());
+    expect(starts).toContainEqual(Array(3).fill(trunk[0][1]));
+    b.surfaceOutflow.volume = 0.004;
+    expect(sync()).toEqual(points);
+    b.surfaceOutflow = null;
+    expect(sync().length).toBe(points.length * 2 / 3);
+  } finally {
+    rivers.dispose();
+    surface.dispose();
+  }
+});
+
+it("地表に沿って曲がり、標高の編集と流出の消滅を反映する", () => {
+  const { a, center, rivers, surface, sync } = setup();
+  try {
+    a.surfaceOutflow = { targetId: center.id, volume: 1e-5 * a.area };
+    expect(sync()).toHaveLength(0);
+    a.surfaceOutflow.volume *= 2;
+    const points = sync();
+    const half = points.length / 2;
+    const source = a.id < center.id ? points.slice(0, half) : points.slice(half);
+    const line = source.filter((_, i) => i % 3 === 1);
+    const normal = line[0].clone().cross(line.at(-1)!).normalize();
+    expect(line.some(p => Math.abs(p.dot(normal)) > 0.001)).toBe(true);
+    expect(source[0]).toEqual(source[2]);
+    expect(points[half]).toEqual(points[half + 2]);
+    for (const p of source.slice(0, -3)) {
+      const r = surface.radiusAt(a.id, p.clone().normalize());
+      expect(p.length() - r).toBeCloseTo(0.001, 5);
+    }
+    a.elevation += 0.1;
+    expect(sync()).not.toEqual(points);
+    a.surfaceOutflow = null;
+    expect(sync()).toHaveLength(0);
+    expect(rivers.mesh.visible).toBe(false);
+  } finally {
+    rivers.dispose();
+    surface.dispose();
+  }
+});
+
+it("移動体積が4倍になると中心線を動かさずに幅が倍になり、上限で止まる", () => {
+  const { a, center, rivers, surface, sync } = setup();
+  try {
+    // このテスト用の粗いメッシュでも表示しきい値を超えるようにする。
+    a.area = 0.012;
+    const measure = (ratio: number) => {
+      a.surfaceOutflow = { targetId: center.id, volume: (ratio / 75) ** 2 };
+      const points = sync();
+      const half = points.length / 2;
+      expect(points.slice(half - 3, half)).toEqual(points.slice(-3).reverse());
+      return {
+        width: points[half - 3].distanceTo(points[half - 1]),
+        centers: points.filter((_, i) => i % 3 === 1)
+      };
+    };
+    const small = measure(0.04), large = measure(0.08);
+    expect(large.centers).toEqual(small.centers);
+    expect(large.width / small.width).toBeCloseTo(2, 1);
+    expect(measure(0.12)).toEqual(measure(0.24));
+  } finally {
+    rivers.dispose();
+    surface.dispose();
+  }
+});

@@ -16,6 +16,7 @@ import { Atmosphere } from "./atmosphere";
 import { Clouds } from "./Clouds";
 import { GoldbergCameraControls } from "./GoldbergCameraControls";
 import { createSurfaceNoise } from "./surfaceNoise";
+import { RiverPaths } from "./RiverPaths";
 import { PlanetSurface } from "./PlanetSurface";
 import {
   createCellVegetationLayout,
@@ -63,6 +64,7 @@ class SimulationSceneController implements SimulationScene {
   private readonly selectionOverlay: SurfaceSelectionOverlay;
   private readonly surfaceNoise = createSurfaceNoise();
   private readonly surface: PlanetSurface;
+  private readonly rivers: RiverPaths;
   private readonly vegetationInstances: VegetationInstances;
   private pending: {
     cells: Cell[];
@@ -120,6 +122,7 @@ class SimulationSceneController implements SimulationScene {
     this.clouds = new Clouds(this.planet, this.sun, meshData.geometry.faces);
 
     this.surface = new PlanetSurface(meshData, this.surfaceNoise);
+    this.rivers = new RiverPaths(meshData.geometry.faces, this.surface);
     this.vegetationInstances = new VegetationInstances(meshData.geometry.faces.length, this.surfaceNoise);
     this.surface.landMesh.castShadow = true;
     this.surface.landMesh.receiveShadow = true;
@@ -132,6 +135,7 @@ class SimulationSceneController implements SimulationScene {
     this.planet.add(
       this.surface.landMesh,
       this.surface.waterMesh,
+      this.rivers.mesh,
       this.vegetationInstances.treeMesh,
       this.vegetationInstances.weedMesh,
       this.selectionOverlay.hoverMesh,
@@ -201,6 +205,7 @@ class SimulationSceneController implements SimulationScene {
         break;
       case "surface":
         if (this.surface.sync(update.cells)) this.selectionOverlay.update();
+        this.rivers.sync(update.cells);
         update.phase = "vegetation";
         break;
       case "vegetation":
@@ -255,6 +260,7 @@ class SimulationSceneController implements SimulationScene {
 
   dispose() {
     this.resizeObserver.disconnect();
+    this.rivers.dispose();
     this.surface.dispose();
     this.clouds.dispose();
     this.atmosphere.dispose();

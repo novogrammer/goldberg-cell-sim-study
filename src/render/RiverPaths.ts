@@ -1,0 +1,202 @@
+import {
+  BufferAttribute, BufferGeometry, CubicBezierCurve3, DynamicDrawUsage, Float32BufferAttribute,
+  MeshBasicMaterial, Mesh, Vector3
+} from "three/webgpu";
+import type { Cell, CellFaceGeometry } from "../types";
+import { SURFACE_RADIUS, type PlanetSurface } from "./PlanetSurface";
+
+const SEGMENTS = 24;
+const ROWS = SEGMENTS + 1;
+const FLOATS_PER_STRIP = ROWS * 9;
+const INDICES_PER_STRIP = SEGMENTS * 12;
+const LIFT = 0.001;
+
+function jitter(id: number) {
+  const value = Math.sin((id + 1) * 12.9898) * 43758.5453;
+  return 2 * (value - Math.floor(value)) - 1;
+}
+
+function downstream(cell: Cell, cells: Cell[]) {
+  const out = cell.surfaceOutflow;
+  return out && out.volume > 1e-5 * cell.area && cell.elevation > cells[out.targetId].elevation
+    ? out.targetId : -1;
+}
+
+export class RiverPaths {
+  readonly mesh = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: "#36bad5" }));
+  private readonly positions: Float32BufferAttribute;
+  private readonly paths;
+  private readonly targets: Int32Array;
+  private readonly halfWidths: Float64Array;
+  private readonly widthChanged: Uint8Array;
+
+  constructor(private readonly faces: CellFaceGeometry[], private readonly surface: PlanetSurface) {
+    this.paths = faces.map(face => ({
+      hub: new Vector3(...face.normal)
+        .addScaledVector(new Vector3(...face.tangent), face.inradius * 0.18 * jitter(2 * face.cellId))
+        .addScaledVector(new Vector3(...face.bitangent), face.inradius * 0.18 * jitter(2 * face.cellId + 1))
+        .normalize(),
+      elevation: NaN, incoming: 0, main: -1, target: -1, points: new Float32Array(0)
+    }));
+    this.targets = new Int32Array(faces.length);
+    this.halfWidths = new Float64Array(faces.length);
+    this.widthChanged = new Uint8Array(faces.length);
+    // 1 セルにつき流出は最大 1 辺。1 辺は境界の両側の曲線 2 本で構成する。
+    // 各断面は左右の岸と中央の 3 頂点。中央も地表に沿わせて尾根への埋没を抑える。
+    const capacity = faces.length * 2;
+    const indices = new Uint32Array(capacity * INDICES_PER_STRIP);
+    let index = 0;
+    for (let strip = 0; strip < capacity; strip++) {
+      for (let i = 0; i < SEGMENTS; i++) {
+        const base = (strip * ROWS + i) * 3;
+        for (const a of [base, base + 1]) {
+          indices[index++] = a;
+          indices[index++] = a + 3;
+          indices[index++] = a + 1;
+          indices[index++] = a + 1;
+          indices[index++] = a + 3;
+          indices[index++] = a + 4;
+        }
+      }
+    }
+    this.mesh.geometry.setIndex(new BufferAttribute(indices, 1));
+    this.positions = new Float32BufferAttribute(capacity * FLOATS_PER_STRIP, 3);
+    this.positions.setUsage(DynamicDrawUsage);
+    this.mesh.geometry.setAttribute("position", this.positions);
+    this.mesh.name = "RiverPaths";
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+  }
+
+  sync(cells: Cell[]) {
+    let terrainChanged = false;
+    for (const cell of cells) {
+      this.targets[cell.id] = downstream(cell, cells);
+      // セル直径に対する幅を 0.5% 刻みにし、微小な流量変化での再投影を避ける。
+      const ratio = this.targets[cell.id] < 0 ? 0
+        : Math.max(0.02, Math.min(0.12, Math.round(75 * Math.sqrt(cell.surfaceOutflow!.volume) * 200) / 200));
+      const halfWidth = ratio * this.faces[cell.id].inradius;
+      this.widthChanged[cell.id] = Number(halfWidth !== this.halfWidths[cell.id]);
+      this.halfWidths[cell.id] = halfWidth;
+      const path = this.paths[cell.id];
+      if (path.elevation !== cell.elevation) {
+        terrainChanged = true;
+        path.elevation = cell.elevation;
+      }
+    }
+    let changed = terrainChanged;
+    for (const { id, neighbors } of cells) {
+      const path = this.paths[id];
+      const target = this.targets[id];
+      let resized = this.widthChanged[id];
+      let incoming = 0;
+      for (let i = 0; i < neighbors.length; i++) {
+        if (this.targets[neighbors[i]] === id) {
+          incoming |= 1 << i;
+          resized |= this.widthChanged[neighbors[i]];
+        }
+      }
+      if (!terrainChanged && !resized && incoming === path.incoming && target === path.target) continue;
+      changed = true;
+      const sources = neighbors.filter(n => this.targets[n] === id);
+      // 本流が消えるまでは流量の順位が変わっても合流の形を保つ。
+      if (!sources.includes(path.main)) {
+        path.main = -1;
+        for (const n of sources) {
+          if (path.main < 0 || cells[n].surfaceOutflow!.volume > cells[path.main].surfaceOutflow!.volume) path.main = n;
+        }
+      }
+      path.incoming = incoming;
+      path.target = target;
+      path.points = this.buildCell(id, sources);
+    }
+    if (!changed) return;
+    let offset = 0;
+    for (const { points } of this.paths) {
+      if (points.length) this.positions.array.set(points, offset);
+      offset += points.length;
+    }
+    this.mesh.visible = offset > 0;
+    this.mesh.geometry.setDrawRange(0, offset / FLOATS_PER_STRIP * INDICES_PER_STRIP);
+    this.positions.clearUpdateRanges();
+    if (offset) this.positions.addUpdateRange(0, offset);
+    this.positions.needsUpdate = true;
+  }
+
+  private crossing(id: number, neighbor: number, halfWidth: number) {
+    const a = Math.min(id, neighbor), b = Math.max(id, neighbor);
+    const vertices = this.faces[a].vertexIndices;
+    const other = this.faces[b].vertexIndices;
+    const edge = vertices.findIndex((v, i) => other.includes(v) && other.includes(vertices[(i + 1) % vertices.length]));
+    const at = (t: number) => this.surface.edgePoint(a, edge, t);
+    const offset = halfWidth / at(0).distanceTo(at(1));
+    const mid = 0.5 + 0.2 * jitter(a * this.faces.length + b);
+    // 両側で同じ共有辺を使い、セルから見た左右だけを反転する。
+    const sign = id === a ? 1 : -1;
+    return [at(mid - sign * offset), at(mid), at(mid + sign * offset)];
+  }
+
+  private buildCell(id: number, sources: number[]) {
+    const { hub, main, target } = this.paths[id];
+    const connections = target < 0 ? sources : [...sources, target];
+    const points = new Float32Array(connections.length * FLOATS_PER_STRIP);
+    if (!connections.length) return points;
+
+    const center = new Vector3(...this.faces[id].normal);
+    const from = main < 0 ? hub : this.paths[main].hub;
+    const to = target < 0 ? hub : this.paths[target].hub;
+    const tangent = to.clone().sub(from).projectOnPlane(hub).normalize();
+    const joined = target >= 0 && main >= 0;
+    const junctionWidth = joined ? (this.halfWidths[main] + this.halfWidths[id]) / 2 : 0;
+    let offset = 0;
+    for (const n of connections) {
+      const halfWidth = this.halfWidths[n === target ? id : n];
+      const edge = this.crossing(id, n, halfWidth);
+      const end = edge[1].clone().normalize();
+      const length = hub.distanceTo(end);
+      // 中心から境界へ両側を描く。本流の入口・出口では接線を反転する。
+      const startDir = n === main ? tangent.clone().negate() : tangent.clone();
+      if (n !== main && n !== target) {
+        startDir.negate().lerp(end.clone().sub(hub).normalize(), 0.65).normalize();
+      }
+      const outward = new Vector3(...this.faces[n].normal).sub(center).normalize();
+      const curve = new CubicBezierCurve3(hub, hub.clone().addScaledVector(startDir, length * 0.4),
+        end.clone().addScaledVector(outward, -length * 0.35), end);
+      // 本流の両側は同じ断面を共有する。支流は本流の内側まで延ばし、中心で閉じる。
+      const trunk = joined && (n === main || n === target);
+      const point = new Vector3(), side = new Vector3(), vertex = new Vector3();
+      const start = offset;
+      for (let i = 0; i < SEGMENTS; i++) {
+        const t = i / SEGMENTS;
+        curve.getPoint(t, point).normalize();
+        if (i === 0) side.copy(startDir);
+        else curve.getTangent(t, side);
+        side.crossVectors(point, side).normalize();
+        const width = trunk ? junctionWidth + (halfWidth - junctionWidth) * t
+          : halfWidth * Math.min(1, t * (joined ? 6 : 2));
+        for (let j = -1; j <= 1; j++) {
+          vertex.copy(point).addScaledVector(side, j * width / SURFACE_RADIUS).normalize();
+          vertex.toArray(points, offset);
+          offset += 3;
+        }
+      }
+      // 岸ごとに順に投影して、直前の地表三角形を再利用する。
+      for (let j = 0; j < 3; j++) {
+        for (let k = start + j * 3; k < offset; k += 9) {
+          vertex.fromArray(points, k);
+          vertex.multiplyScalar(this.surface.radiusAt(id, vertex) + LIFT).toArray(points, k);
+        }
+      }
+      for (const p of edge) {
+        p.setLength(p.length() + LIFT).toArray(points, offset);
+        offset += 3;
+      }
+    }
+    return points;
+  }
+
+  dispose() {
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+  }
+}

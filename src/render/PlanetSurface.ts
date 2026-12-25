@@ -42,6 +42,8 @@ export class PlanetSurface {
   private readonly outlines: number[][] = [];
   private readonly radii: number[][] = [];
   private readonly starts: number[] = [];
+  private lastTriangle = -1;
+  private readonly sectorPlanes: Vector3[][] = [];
   private readonly directions: Vector3[];
   private readonly baseRadii: Float64Array;
   private readonly owners: number[][];
@@ -110,6 +112,9 @@ export class PlanetSurface {
         outline.push(a, midpoint(a, m), m, midpoint(m, b));
       }
       this.outlines.push(outline);
+      this.sectorPlanes.push(vertexIndices.map(v =>
+        new Vector3().crossVectors(this.directions[cellId], this.directions[faces.length + v])
+      ));
     }
     this.starts.push(this.triangleCells.length);
 
@@ -394,16 +399,45 @@ export class PlanetSurface {
     return this.radii[cellId][slot] ??= this.radiusAt(cellId, direction);
   }
 
-  private radiusAt(cellId: number, direction: Vector3) {
+  // 細分化後の共有辺に沿って補間し、境界上のレイ判定の丸め誤差を避ける。
+  edgePoint(cellId: number, edge: number, fraction: number) {
+    const outline = this.outlines[cellId];
+    const offset = (edge + fraction) * 4;
+    const i = Math.floor(offset);
+    const positions = this.landMesh.geometry.attributes.position;
+    const a = new Vector3().fromBufferAttribute(positions, outline[i % outline.length]);
+    const b = new Vector3().fromBufferAttribute(positions, outline[(i + 1) % outline.length]);
+    return a.lerp(b, offset - i);
+  }
+
+  radiusAt(cellId: number, direction: Vector3) {
     const { index, attributes } = this.landMesh.geometry;
     const indices = index!.array;
     const ray = new Ray(new Vector3(), direction);
     const a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
-    for (let t = this.starts[cellId]; t < this.starts[cellId + 1]; t++) {
+    // 流路の連続サンプルは同じ三角形やその近傍に集まる。
+    // 中心と隣り合う角で囲む扇形に絞る。各扇形は 2 回の細分化で 16 面になる。
+    const planes = this.sectorPlanes[cellId];
+    let start = this.starts[cellId], end = this.starts[cellId + 1];
+    for (let i = 0; i < planes.length; i++) {
+      if (planes[i].dot(direction) >= 0 && planes[(i + 1) % planes.length].dot(direction) <= 0) {
+        start += i * 16;
+        end = start + 16;
+        break;
+      }
+    }
+    const hint = this.lastTriangle >= start && this.lastTriangle < end ? this.lastTriangle : start;
+    for (let i = 0; i < end - start; i++) {
+      let t = hint + (i % 2 ? -(i + 1) / 2 : i / 2);
+      if (t < start) t += end - start;
+      if (t >= end) t -= end - start;
       a.fromBufferAttribute(attributes.position, indices[3 * t]);
       b.fromBufferAttribute(attributes.position, indices[3 * t + 1]);
       c.fromBufferAttribute(attributes.position, indices[3 * t + 2]);
-      if (ray.intersectTriangle(a, b, c, false, hit)) return hit.length();
+      if (ray.intersectTriangle(a, b, c, false, hit)) {
+        this.lastTriangle = t;
+        return hit.length();
+      }
     }
     return SURFACE_RADIUS + height(this.elevations[cellId]);
   }
