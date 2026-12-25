@@ -16,6 +16,8 @@ export interface Cell {
   cloudCover: number;
   nextCloudCover: number;
   rainfall: number;
+  // 直近の1ステップで隣接セルへ移動した地表水の体積。土壌内の拡散は含まない。
+  surfaceOutflow: { targetId: number; volume: number } | null;
   waterVolume: number;
   moisture: number;
   nextMoisture: number;

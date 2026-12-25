@@ -63,6 +63,7 @@ export class SurfaceWater {
   }
 
   routeSurfaceWater() {
+    const outflows = new Array<Cell["surfaceOutflow"]>(this.cells.length).fill(null);
     this.inflows.fill(0);
     for (const { id } of this.cells) this.levels[id] = this.waterLevel(id);
     for (const { id, neighbors, elevation } of this.cells) {
@@ -86,7 +87,9 @@ export class SurfaceWater {
       const volume = FLOW_SPEED * Math.min(this.waterDepth(id) * area, equalizingVolume);
       this.delta[id] -= volume;
       this.delta[target] += volume;
+      if (volume > 0) outflows[id] = { targetId: target, volume };
     }
     for (let i = 0; i < this.cells.length; i++) this.waterVolume[i] += this.delta[i];
+    return outflows;
   }
 }

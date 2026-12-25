@@ -59,10 +59,17 @@ it("水位で下流を選び、同じステップで流入分をさらに下流�
   middle.elevation = 0.45;
   water.waterVolume[center.id] = center.area * (water.retention + 0.2);
   water.waterVolume[source.id] = source.area * (water.retention + 0.04);
-  water.routeSurfaceWater();
+  const first = water.routeSurfaceWater();
+  expect(first[source.id]?.targetId).toBe(middle.id);
+  expect(first[center.id]?.targetId).toBe(middle.id);
+  expect(first[source.id]!.volume + first[center.id]!.volume).toBeCloseTo(water.waterVolume[middle.id], 14);
+  expect(first[middle.id]).toBeNull();
   expect(water.waterDepth(middle.id)).toBeGreaterThan(0);
   expect(water.waterVolume[end.id]).toBe(0);
-  water.routeSurfaceWater();
+  const second = water.routeSurfaceWater();
+  expect(second[middle.id]?.targetId).toBe(end.id);
+  expect(second[middle.id]?.volume).toBeCloseTo(water.waterVolume[end.id], 14);
+  expect(first[middle.id]).toBeNull();
   expect(water.waterVolume[end.id]).toBeGreaterThan(0);
 });
 

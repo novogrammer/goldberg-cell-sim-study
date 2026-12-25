@@ -20,6 +20,7 @@ function createCell(overrides: Partial<Cell> = {}): Cell {
     cloudCover: 0,
     nextCloudCover: 0,
     rainfall: 0,
+    surfaceOutflow: null,
     waterVapor: 0,
     nextWaterVapor: 0,
     moisture: 0,

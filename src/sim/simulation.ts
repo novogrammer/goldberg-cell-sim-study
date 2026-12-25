@@ -197,9 +197,10 @@ export function stepSimulation(
     cell.rainfall = rain;
   }
 
-  water.routeSurfaceWater();
+  const outflows = water.routeSurfaceWater();
   for (const cell of next) {
     cell.waterVolume = water.waterVolume[cell.id];
+    cell.surfaceOutflow = outflows[cell.id];
     cell.nextMoisture = water.moisture(cell.id);
   }
   for (const cell of next) cell.nextVegetation = updateVegetation(cell, next, context);

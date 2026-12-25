@@ -16,7 +16,9 @@ export function setCellTerrainKind(
   const vegetation = 0;
 
   return cells.map(cell => {
-    if (cell.id !== cellId) return cell;
+    if (cell.id !== cellId) {
+      return cell.surfaceOutflow?.targetId === cellId ? { ...cell, surfaceOutflow: null } : cell;
+    }
     const elevation = cell.terrainKind === terrainKind
       ? cell.elevation
       : SEA_LEVEL + (terrainKind === "water" ? -0.1 : 0.1);
@@ -24,6 +26,7 @@ export function setCellTerrainKind(
       ...cell,
       terrainKind,
       elevation,
+      surfaceOutflow: null,
       waterVolume: initialWaterVolume(cell.area, elevation, moisture),
       moisture,
       nextMoisture: moisture,

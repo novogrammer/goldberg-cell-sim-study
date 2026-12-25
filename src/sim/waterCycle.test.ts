@@ -86,11 +86,21 @@ it("飽和した上流に降った雨は同じステップで下流の土壌へ�
     waterVolume: id === 0 ? cell.area * 0.01 : 0, waterVapor: 1, cloudCover: id === 0 ? 1 : 0
   }));
   const [up, down] = stepSimulation(cells, { ...isolated, condensationRate: 0 });
+  expect(up.surfaceOutflow?.targetId).toBe(down.id);
+  expect(up.surfaceOutflow?.volume).toBeCloseTo(down.waterVolume, 14);
+  expect(down.surfaceOutflow).toBeNull();
+  expect(cells[0].surfaceOutflow).toBeNull();
+  expect(randomizeCellState([up])[0].surfaceOutflow).toBeNull();
   const rainVolume = up.rainfall * up.area * 0.01;
   expect(down.rainfall).toBe(0);
   expect(down.waterVolume).toBeCloseTo(rainVolume / 2, 14);
   expect(down.moisture).toBeGreaterThan(0);
   expect(up.waterVolume - cells[0].waterVolume).toBeCloseTo(rainVolume / 2, 14);
+});
+
+it("地表流のないステップでは前回の流出記録を消す", () => {
+  const dry = step({ surfaceOutflow: { targetId: 1, volume: 0.001 } });
+  expect(dry.surfaceOutflow).toBeNull();
 });
 
 it("風・蒸発・蒸散・降雨・地表流を含めて全球の総水量を保存する", () => {
