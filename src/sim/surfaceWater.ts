@@ -5,6 +5,10 @@ export const SOIL_RETENTION = 0.01;
 const FLOW_SPEED = 0.5;
 const LEVEL_EPSILON = 1e-14;
 
+export function surfaceWaterDepth(volume: number, area: number, retention = SOIL_RETENTION) {
+  return Math.max(0, volume - area * retention) / area;
+}
+
 export class SurfaceWater {
   // 土壌と地表の合計体積。初期化後は Cell.moisture や terrainKind を参照しない。
   readonly waterVolume: Float64Array;
@@ -27,8 +31,7 @@ export class SurfaceWater {
   }
 
   waterDepth(id: number) {
-    const area = this.cells[id].area;
-    return Math.max(0, this.waterVolume[id] - area * this.retention) / area;
+    return surfaceWaterDepth(this.waterVolume[id], this.cells[id].area, this.retention);
   }
 
   waterLevel(id: number) {

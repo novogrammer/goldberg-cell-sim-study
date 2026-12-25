@@ -2,19 +2,22 @@ import {
   BufferGeometry, Color, type Data3DTexture, Float32BufferAttribute, Mesh, Ray, Sphere, Vector3
 } from "three/webgpu";
 
+import { surfaceWaterDepth } from "../sim/surfaceWater";
 import { SEA_LEVEL } from "../sim/goldberg";
 import type { Cell, GoldbergMeshData } from "../types";
 import { colorForCell } from "./cellVisualAppearance";
 import { createLandSurfaceMaterial, createWaterSurfaceMaterial } from "./surfaceCellMaterial";
 
 export const SURFACE_RADIUS = 1.12;
-const sand = new Color("#efd094");
+// 乾いた場所では水面を地表の下に置き、深度の競合を避ける。
+const DRY_GAP = 0.001;
 const shallows = new Color("#64dccc");
 const depths = new Color("#0b597b");
 
-function height(cell: Cell) {
-  const d = cell.elevation - SEA_LEVEL;
-  return d < 0 ? d * 0.2 : 0.005 + 0.045 * d + 0.44 * d ** 3;
+// 標高と水位は同じ単位で補間し、頂点位置を決めるときだけ描画用の高さに変換する。
+function height(elevation: number) {
+  const d = elevation - SEA_LEVEL;
+  return d < 0 ? d * 0.2 : 0.045 * d + 0.44 * d ** 3;
 }
 
 export class PlanetSurface {
@@ -29,7 +32,7 @@ export class PlanetSurface {
   private readonly owners: number[][];
   private readonly midpoints: [a: number, b: number, u: number, v: number][] = [];
   private readonly elevations: Float64Array;
-  private readonly heights: Float64Array;
+  private readonly waterLevels: Float64Array;
   private readonly colors: Color[];
   private readonly planetBounds = new Sphere();
   private readonly cellBounds: Sphere[];
@@ -102,8 +105,8 @@ export class PlanetSurface {
     for (const outline of this.outlines) {
       for (const i of outline) this.baseRadii[i] = SURFACE_RADIUS - bevelDepth;
     }
-    this.elevations = new Float64Array(faces.length).fill(NaN);
-    this.heights = new Float64Array(size);
+    this.elevations = new Float64Array(size).fill(NaN);
+    this.waterLevels = new Float64Array(size);
     this.colors = this.directions.map(() => new Color());
     // 三角形はセルごとに連続する。別セルで再び使う頂点だけ複製し、
     // computeVertexNormals の平均化をセル内に限定する。
@@ -130,69 +133,58 @@ export class PlanetSurface {
       geometry.setAttribute("position", new Float32BufferAttribute(vertexCount * 3, 3));
       geometry.setAttribute("color", new Float32BufferAttribute(vertexCount * 3, 3));
     }
+    water.setAttribute("normal", new Float32BufferAttribute(vertexCount * 3, 3));
+    water.boundingSphere = new Sphere();
     land.setAttribute("groundCover", new Float32BufferAttribute(vertexCount * 2, 2));
-    this.directions.forEach(({ x, y, z }, i) => {
-      const radius = this.baseRadii[i];
-      water.attributes.position.setXYZ(i, x * radius, y * radius, z * radius);
-    });
-    // 水面の形状は固定なので、セル内の法線を初期化時に一度だけ計算する。
-    const position = water.attributes.position;
-    this.boundarySources.forEach((source, j) => {
-      position.setXYZ(size + j, position.getX(source), position.getY(source), position.getZ(source));
-    });
-    water.computeVertexNormals();
-    water.computeBoundingSphere();
-    this.cellBounds = faces.map(face => new Sphere(new Vector3().fromBufferAttribute(position, face.cellId)));
+    this.cellBounds = faces.map(face => new Sphere(this.directions[face.cellId].clone().multiplyScalar(SURFACE_RADIUS)));
   }
 
   sync(cells: Cell[]) {
     let changed = false;
     const land = this.landMesh.geometry;
-    const water = this.waterMesh.geometry;
-    const h = this.heights;
+    const h = this.elevations;
+    const w = this.waterLevels;
+    let waterChanged = false;
     const colors = this.colors;
-    // 植生量と水分を地表色と同じ共有頂点で補間し、砂浜では下草を切る。
+    // 水底も地表と同じ属性を保ち、水が引いたときにそのまま露出する。
     const cover = land.attributes.groundCover;
     for (const cell of cells) {
-      if (this.elevations[cell.id] !== cell.elevation) {
+      if (h[cell.id] !== cell.elevation) {
         changed = true;
-        this.elevations[cell.id] = cell.elevation;
-        h[cell.id] = height(cell);
+        h[cell.id] = cell.elevation;
         this.radii[cell.id].length = 0;
         for (const neighbor of cell.neighbors) this.radii[neighbor].length = 0;
       }
       colorForCell(cell, colors[cell.id]);
-      if (cell.terrainKind === "water") cover.setXY(cell.id, 0, 0);
-      else cover.setXY(cell.id, cell.vegetation, cell.moisture);
+      cover.setXY(cell.id, cell.vegetation, cell.moisture);
+      const depth = surfaceWaterDepth(cell.waterVolume, cell.area);
+      const level = depth > 0 ? cell.elevation + depth : cell.elevation - DRY_GAP;
+      if (w[cell.id] !== level) {
+        w[cell.id] = level;
+        waterChanged = true;
+      }
     }
-    // 異なる地形の境界を水面に固定し、内陸では周囲の標高を補間する。
     for (let i = cells.length; i < this.owners.length; i++) {
       const [a, b, c] = this.owners[i];
-      const coast = (h[a] < 0) !== (h[b] < 0) || (h[a] < 0) !== (h[c] < 0);
-      if (changed) h[i] = coast ? 0 : (h[a] + h[b] + h[c]) / 3;
-      if (coast) {
-        colors[i].copy(sand);
-        cover.setXY(i, 0, 0);
-      } else {
-        colors[i].copy(colors[a]).add(colors[b]).add(colors[c]).multiplyScalar(1 / 3);
-        cover.setXY(i,
-          (cover.getX(a) + cover.getX(b) + cover.getX(c)) / 3,
-          (cover.getY(a) + cover.getY(b) + cover.getY(c)) / 3
-        );
-      }
+      if (changed) h[i] = (h[a] + h[b] + h[c]) / 3;
+      colors[i].copy(colors[a]).add(colors[b]).add(colors[c]).multiplyScalar(1 / 3);
+      cover.setXY(i,
+        (cover.getX(a) + cover.getX(b) + cover.getX(c)) / 3,
+        (cover.getY(a) + cover.getY(b) + cover.getY(c)) / 3
+      );
     }
     for (let j = 0; j < this.midpoints.length; j++) {
       const i = this.owners.length + j;
       const [a, b, u, v] = this.midpoints[j];
       if (changed) h[i] = (h[a] + h[b]) / 2;
       colors[i].copy(colors[a]).lerp(colors[b], 0.5);
-      if (u < 0 || (h[u] < 0) !== (h[v] < 0)) {
+      if (u < 0) {
         cover.setXY(i, (cover.getX(a) + cover.getX(b)) / 2, (cover.getY(a) + cover.getY(b)) / 2);
         continue;
       }
       // 高地同士の間は尾根を保ち、孤立した高地の裾はなだらかにつなぐ。
       if (changed) {
-        const ridge = h[u] > 0 ? Math.min(h[u], h[v]) : (h[u] + h[v]) / 2;
+        const ridge = h[u] > SEA_LEVEL && h[v] > SEA_LEVEL ? Math.min(h[u], h[v]) : (h[u] + h[v]) / 2;
         h[i] = (h[i] + ridge) / 2;
       }
       cover.setXY(i,
@@ -201,17 +193,14 @@ export class PlanetSurface {
       );
       colors[i].lerp(colors[u], 1 / 3).lerp(colors[v], 1 / 4);
     }
-    const tint = new Color();
     for (let i = 0; i < h.length; i++) {
       const { r, g, b } = colors[i];
       const shade = this.baseRadii[i] < SURFACE_RADIUS ? 0.7 : 1;
       land.attributes.color.setXYZ(i, r * shade, g * shade, b * shade);
       if (!changed) continue;
       const { x, y, z } = this.directions[i];
-      const radius = this.baseRadii[i] + h[i];
+      const radius = this.baseRadii[i] + height(h[i]);
       land.attributes.position.setXYZ(i, x * radius, y * radius, z * radius);
-      tint.copy(shallows).lerp(depths, 1 - Math.exp(Math.min(0, h[i]) * 75));
-      water.attributes.color.setXYZ(i, tint.r * shade, tint.g * shade, tint.b * shade);
     }
     // 境界の両側で法線以外の属性を一致させ、標高編集後も隙間を作らない。
     const { position, color } = land.attributes;
@@ -222,22 +211,104 @@ export class PlanetSurface {
       cover.setXY(target, cover.getX(source), cover.getY(source));
       if (!changed) continue;
       position.setXYZ(target, position.getX(source), position.getY(source), position.getZ(source));
-      const waterColor = water.attributes.color;
-      waterColor.setXYZ(target, waterColor.getX(source), waterColor.getY(source), waterColor.getZ(source));
     }
     cover.needsUpdate = true;
     land.attributes.color.needsUpdate = true;
     if (changed) {
       land.attributes.position.needsUpdate = true;
-      water.attributes.color.needsUpdate = true;
       land.computeVertexNormals();
       land.computeBoundingSphere();
+    }
+    if (changed || waterChanged) {
+      this.updateWater();
       this.updatePickBounds();
     }
-    return changed;
+    return changed || waterChanged;
   }
 
-  // セルの水面中心から最も遠い頂点までを覆う。標高が変わったときだけ更新する。
+  // 共有頂点は水のあるセルだけで補間し、乾いた側へ水がはみ出さないようにする。
+  private updateWater() {
+    const h = this.elevations;
+    const w = this.waterLevels;
+    for (let i = this.cellBounds.length; i < this.owners.length; i++) {
+      const owners = this.owners[i];
+      let sum = 0, count = 0;
+      for (const id of owners) {
+        if (w[id] > h[id]) {
+          sum += w[id];
+          count++;
+        }
+      }
+      const level = count ? sum / count : h[i] - DRY_GAP;
+      w[i] = count === owners.length ? level : Math.min(level, h[i] - DRY_GAP);
+    }
+    for (let j = 0; j < this.midpoints.length; j++) {
+      const i = this.owners.length + j;
+      const [a, b, u, v] = this.midpoints[j];
+      if (u < 0) {
+        w[i] = (w[a] + w[b]) / 2;
+      } else if (w[u] > h[u] && w[v] > h[v]) {
+        w[i] = (w[u] + w[v]) / 2;
+      } else {
+        const level = w[u] > h[u] ? w[u] : w[v] > h[v] ? w[v] : h[i] - DRY_GAP;
+        w[i] = Math.min(level, h[i] - DRY_GAP);
+      }
+    }
+    const water = this.waterMesh.geometry;
+    const { position, color } = water.attributes;
+    let maxRadius = 0;
+    const tint = new Color();
+    for (let i = 0; i < w.length; i++) {
+      const { x, y, z } = this.directions[i];
+      const radius = this.baseRadii[i] + height(w[i]);
+      maxRadius = Math.max(maxRadius, radius);
+      position.setXYZ(i, x * radius, y * radius, z * radius);
+      const shade = this.baseRadii[i] < SURFACE_RADIUS ? 0.7 : 1;
+      tint.copy(shallows).lerp(depths, 1 - Math.exp(Math.min(0, h[i] - w[i]) * 15));
+      color.setXYZ(i, tint.r * shade, tint.g * shade, tint.b * shade);
+    }
+    for (let j = 0; j < this.boundarySources.length; j++) {
+      const source = this.boundarySources[j];
+      const target = w.length + j;
+      position.setXYZ(target, position.getX(source), position.getY(source), position.getZ(source));
+      color.setXYZ(target, color.getX(source), color.getY(source), color.getZ(source));
+    }
+    position.needsUpdate = true;
+    color.needsUpdate = true;
+    water.boundingSphere!.radius = maxRadius + 1e-7;
+    this.updateWaterNormals();
+  }
+
+  // 水位更新ごとに約 10 万面を通る。分離済みの頂点に面積重み付き法線を直接積算する。
+  private updateWaterNormals() {
+    const water = this.waterMesh.geometry;
+    const index = water.index!.array;
+    const p = water.attributes.position.array;
+    const n = water.attributes.normal.array;
+    n.fill(0);
+    for (let i = 0; i < index.length; i += 3) {
+      const a = 3 * index[i], b = 3 * index[i + 1], c = 3 * index[i + 2];
+      const ux = p[c] - p[b], uy = p[c + 1] - p[b + 1], uz = p[c + 2] - p[b + 2];
+      const vx = p[a] - p[b], vy = p[a + 1] - p[b + 1], vz = p[a + 2] - p[b + 2];
+      const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+      for (let j = i; j < i + 3; j++) {
+        const k = 3 * index[j];
+        n[k] += x;
+        n[k + 1] += y;
+        n[k + 2] += z;
+      }
+    }
+    for (let i = 0; i < n.length; i += 3) {
+      const x = n[i], y = n[i + 1], z = n[i + 2];
+      const scale = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+      n[i] *= scale;
+      n[i + 1] *= scale;
+      n[i + 2] *= scale;
+    }
+    water.attributes.normal.needsUpdate = true;
+  }
+
+  // 地形と変動する水面の両方を覆う。
   private updatePickBounds() {
     const land = this.landMesh.geometry;
     const water = this.waterMesh.geometry;
@@ -289,7 +360,7 @@ export class PlanetSurface {
 
   outline(cellId: number) {
     return this.outlines[cellId]?.map(i =>
-      this.directions[i].clone().multiplyScalar(this.baseRadii[i] + Math.max(0, this.heights[i]) + 0.002)
+      this.directions[i].clone().multiplyScalar(this.baseRadii[i] + height(Math.max(this.waterLevels[i], this.elevations[i])) + 0.002)
     );
   }
 
@@ -309,7 +380,7 @@ export class PlanetSurface {
       c.fromBufferAttribute(attributes.position, indices[3 * t + 2]);
       if (ray.intersectTriangle(a, b, c, false, hit)) return hit.length();
     }
-    return SURFACE_RADIUS + this.heights[cellId];
+    return SURFACE_RADIUS + height(this.elevations[cellId]);
   }
 
   dispose() {

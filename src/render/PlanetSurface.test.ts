@@ -3,7 +3,8 @@ import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { describe, expect, it } from "vitest";
 import { createGoldbergMesh } from "../sim/goldberg";
 import { setCellTerrainKind } from "../editor/planetEditor";
-import { PlanetSurface } from "./PlanetSurface";
+import { SOIL_RETENTION } from "../sim/surfaceWater";
+import { SURFACE_RADIUS, PlanetSurface } from "./PlanetSurface";
 
 // 位置だけを使って境界を溶接し、セル間で頂点を共有した場合の水面を復元する。
 function sharedWater(water: BufferGeometry) {
@@ -14,12 +15,97 @@ function sharedWater(water: BufferGeometry) {
 }
 
 describe("PlanetSurface", () => {
+  it("標高を固定したまま低地が干上がり、高地が冠水しても地表と水面を選択できる", () => {
+    const mesh = createGoldbergMesh(3);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
+    const cells = mesh.cells.map(c => ({ ...c, waterVolume: c.area * SOIL_RETENTION }));
+    const land = surface.landMesh.geometry.attributes;
+    const water = surface.waterMesh.geometry.attributes;
+    try {
+      surface.sync(cells);
+      const ground = land.position.array.slice();
+      const normals = land.normal.array.slice();
+      for (const kind of ["water", "land"] as const) {
+        const cell = cells.find(c => c.terrainKind === kind)!;
+        const direction = new Vector3(...mesh.geometry.faces[cell.id].normal);
+        const ray = new Raycaster(direction.clone().multiplyScalar(3), direction.clone().negate());
+        const front = () => ray.intersectObjects([surface.landMesh, surface.waterMesh])[0].object;
+        expect(front() === surface.landMesh).toBe(true);
+        cell.waterVolume += 0.08 * cell.area;
+        expect(surface.sync(cells)).toBe(true);
+        expect(surface.sync(cells)).toBe(false);
+        expect(front() === surface.waterMesh).toBe(true);
+        expect(surface.pickCell(ray.ray)).toBe(cell.id);
+        const deep = water.color.getX(cell.id);
+        const radius = () => new Vector3().fromBufferAttribute(water.position, cell.id).length();
+        const high = radius();
+        cell.waterVolume -= 0.04 * cell.area;
+        surface.sync(cells);
+        expect(radius()).toBeLessThan(high);
+        expect(water.color.getX(cell.id)).toBeGreaterThan(deep);
+        cell.waterVolume = 0;
+        surface.sync(cells);
+        expect(front() === surface.landMesh).toBe(true);
+        expect(surface.pickCell(ray.ray)).toBe(cell.id);
+      }
+      expect(land.position.array).toEqual(ground);
+      expect(land.normal.array).toEqual(normals);
+    } finally {
+      surface.dispose();
+    }
+  });
+
+  it("水深が違っても同じ水位は同じ半径になり、選択線は水位に追従する", () => {
+    const mesh = createGoldbergMesh(2);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
+    const cells = mesh.cells.map(c => {
+      const elevation = c.isPentagon ? 0.2 : 0.1;
+      return { ...c, elevation, waterVolume: c.area * (SOIL_RETENTION + 0.3 - elevation) };
+    });
+    try {
+      surface.sync(cells);
+      const water = surface.waterMesh.geometry.attributes.position;
+      for (const c of cells) {
+        expect(new Vector3().fromBufferAttribute(water, c.id).length()).toBeCloseTo(SURFACE_RADIUS, 6);
+      }
+      const before = surface.outline(0);
+      for (const c of cells) c.waterVolume -= 0.05 * c.area;
+      surface.sync(cells);
+      surface.outline(0).forEach((p, i) => expect(before[i].length() - p.length()).toBeCloseTo(0.01, 6));
+    } finally {
+      surface.dispose();
+    }
+  });
+
+  it("乾いた高地の標高を水位に混ぜず、共有頂点で水面が斜面の下に入る", () => {
+    const mesh = createGoldbergMesh(2);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
+    const cells = mesh.cells.map(c => ({ ...c, elevation: 0.2, waterVolume: c.area * (SOIL_RETENTION + 0.1) }));
+    const vertex = mesh.geometry.faces[0].vertexIndices[0];
+    const i = cells.length + vertex;
+    const radius = (geometry: BufferGeometry) => new Vector3().fromBufferAttribute(geometry.attributes.position, i).length();
+    try {
+      surface.sync(cells);
+      const before = radius(surface.waterMesh.geometry);
+      cells[0].elevation = 0.95;
+      cells[0].waterVolume = 0;
+      surface.sync(cells);
+      expect(radius(surface.waterMesh.geometry)).toBeCloseTo(before, 6);
+      expect(radius(surface.landMesh.geometry)).toBeGreaterThan(before);
+      cells[0].waterVolume = cells[0].area * SOIL_RETENTION;
+      expect(surface.sync(cells)).toBe(false);
+    } finally {
+      surface.dispose();
+    }
+  });
+
   it("平坦な陸と水面でも五角形・六角形の共有辺が一段低く、選択線はその上にある", () => {
     const mesh = createGoldbergMesh(3);
     const surface = new PlanetSurface(mesh, new Data3DTexture());
     for (const kind of ["land", "water"] as const) {
       surface.sync(mesh.cells.map(c => ({
-        ...c, terrainKind: kind, elevation: kind === "land" ? 0.5 : 0.2
+        ...c, terrainKind: kind, elevation: kind === "land" ? 0.5 : 0.2,
+        waterVolume: kind === "water" ? c.area * (SOIL_RETENTION + 0.1) : 0
       })));
       const geometry = (kind === "land" ? surface.landMesh : surface.waterMesh).geometry;
       const position = geometry.attributes.position;
@@ -57,7 +143,9 @@ describe("PlanetSurface", () => {
   });
 
   it("水面も陸と同じ境界で頂点を分け、セル内の面だけで法線を計算する", () => {
-    const surface = new PlanetSurface(createGoldbergMesh(2), new Data3DTexture());
+    const mesh = createGoldbergMesh(2);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
+    surface.sync(mesh.cells);
     try {
       const water = surface.waterMesh.geometry;
       expect(water.index!.array).toEqual(surface.landMesh.geometry.index!.array);
@@ -125,7 +213,7 @@ describe("PlanetSurface", () => {
     }
   });
 
-  it("下草に植生量と水分を渡し、水場と湖岸では覆いをなくす", () => {
+  it("下草は水底を含む全セルで植生量と水分を補間する", () => {
     const mesh = createGoldbergMesh(2);
     const surface = new PlanetSurface(mesh, new Data3DTexture());
     try {
@@ -142,7 +230,7 @@ describe("PlanetSurface", () => {
       surface.sync(setCellTerrainKind(land, lake.id, "water"));
       expect(cover.getX(lake.id)).toBe(0);
       for (const vertex of mesh.geometry.faces[lake.id].vertexIndices) {
-        expect(cover.getX(land.length + vertex)).toBe(0);
+        expect(cover.getX(land.length + vertex)).toBeCloseTo(0.5 / 3);
       }
       expect(cover.getX(lake.neighbors[0])).toBe(0.25);
     } finally {

@@ -39,9 +39,9 @@ describe("cellVisualAppearance", () => {
     expect(wetColor.b).toBeGreaterThan(dryColor.b);
   });
 
-  it("water セルの色は固定する", () => {
+  it("水底も同じ地表色を使う", () => {
     const waterColor = colorForCell(createCell({ terrainKind: "water", moisture: 1 }));
 
-    expect(waterColor.getHexString()).toBe("1d5ca8");
+    expect(waterColor).toEqual(colorForCell(createCell({ terrainKind: "land", moisture: 1 })));
   });
 });

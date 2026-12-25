@@ -2,7 +2,6 @@ import { Color } from "three/webgpu";
 
 import type { Cell } from "../types";
 
-const water = new Color("#1d5ca8");
 const soil = new Color("#c4995b");
 const grass = new Color("#98a245");
 const fertile = new Color("#51944c");
@@ -12,10 +11,6 @@ const lightRock = new Color("#c7c3af");
 const rock = new Color();
 
 export function colorForCell(cell: Cell, target = new Color()): Color {
-  if (cell.terrainKind === "water") {
-    return target.copy(water);
-  }
-
   const barren = target.copy(soil).lerp(grass, cell.fertility * 0.65);
   const vegetationBlend = Math.pow(cell.vegetation, 0.78);
   const baseColor = barren.lerp(fertile, vegetationBlend);
