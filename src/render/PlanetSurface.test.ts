@@ -50,6 +50,33 @@ describe("PlanetSurface", () => {
     }
   });
 
+  it.each([true, false])("水深 0.000005 で水面が現れ、ゼロまで残る (五角形 %s)", isPentagon => {
+    const mesh = createGoldbergMesh(2);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
+    const cell = mesh.cells.find(c => c.isPentagon === isPentagon)!;
+    const shore = surface.waterMesh.geometry.attributes.shore;
+    const syncDepth = (depth: number) => {
+      const volume = cell.area * (SOIL_RETENTION + depth);
+      cell.waterVolume = volume;
+      surface.sync(mesh.cells);
+      expect(cell.waterVolume).toBe(volume);
+      return shore.getX(cell.id) > 0;
+    };
+    try {
+      expect(syncDepth(0.0000049)).toBe(false);
+      expect(syncDepth(0.000005)).toBe(true);
+      expect(syncDepth(0.000001)).toBe(true);
+      expect(shore.getY(cell.id)).toBeCloseTo(0.000001, 10);
+      expect(syncDepth(0)).toBe(false);
+      expect(syncDepth(0.000001)).toBe(false);
+      expect(syncDepth(0.000006)).toBe(true);
+      cell.elevation -= 0.01;
+      expect(syncDepth(0.000001)).toBe(false);
+    } finally {
+      surface.dispose();
+    }
+  });
+
   it("岸は描画上の高低差、浅瀬は実際の水深と最新の地表色を使う", () => {
     const mesh = createGoldbergMesh(2);
     const surface = new PlanetSurface(mesh, new Data3DTexture());

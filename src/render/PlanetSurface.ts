@@ -2,13 +2,15 @@ import {
   BufferGeometry, Color, type Data3DTexture, Float32BufferAttribute, Mesh, Ray, Sphere, Triangle, Vector3
 } from "three/webgpu";
 
-import { surfaceWaterDepth } from "../sim/surfaceWater";
+import { SOIL_RETENTION, surfaceWaterDepth } from "../sim/surfaceWater";
 import { SEA_LEVEL } from "../sim/goldberg";
 import type { Cell, GoldbergMeshData } from "../types";
 import { colorForCell } from "./cellVisualAppearance";
 import { createLandSurfaceMaterial, createWaterSurfaceMaterial } from "./surfaceCellMaterial";
 
 export const SURFACE_RADIUS = 1.12;
+const WATER_DEPTH_HIGH = 0.000005;
+const WATER_DEPTH_LOW = 0;
 // 乾いた側へ補間するための標高差。
 const DRY_GAP = 0.001;
 // 最遠ズームでも地表と水面の深度が競合しないよう、描画半径で確保する間隔。
@@ -181,6 +183,8 @@ export class PlanetSurface {
     const cover = land.attributes.groundCover;
     const shore = land.attributes.shore;
     for (const cell of cells) {
+      // 初回と標高編集時は非表示から判定し、それ以外は前回の描画水位を使う。
+      const wasVisible = h[cell.id] === cell.elevation && w[cell.id] > cell.elevation;
       if (h[cell.id] !== cell.elevation) {
         changed = true;
         h[cell.id] = cell.elevation;
@@ -191,7 +195,11 @@ export class PlanetSurface {
       cover.setXY(cell.id, cell.vegetation, cell.moisture);
       shore.setZ(cell.id, cell.geology);
       const depth = surfaceWaterDepth(cell.waterVolume, cell.area);
-      const level = depth > 0 ? cell.elevation + depth : cell.elevation - DRY_GAP;
+      // 保水容量を引く際の丸めで High ちょうどの水深を見落とさないよう、体積で判定する。
+      const visible = wasVisible
+        ? depth > WATER_DEPTH_LOW
+        : cell.waterVolume >= cell.area * (SOIL_RETENTION + WATER_DEPTH_HIGH);
+      const level = visible ? cell.elevation + depth : cell.elevation - DRY_GAP;
       if (w[cell.id] !== level) {
         w[cell.id] = level;
         waterChanged = true;
