@@ -9,8 +9,10 @@ import { colorForCell } from "./cellVisualAppearance";
 import { createLandSurfaceMaterial, createWaterSurfaceMaterial } from "./surfaceCellMaterial";
 
 export const SURFACE_RADIUS = 1.12;
-// 乾いた場所では水面を地表の下に置き、深度の競合を避ける。
+// 乾いた側へ補間するための標高差。
 const DRY_GAP = 0.001;
+// 最遠ズームでも地表と水面の深度が競合しないよう、描画半径で確保する間隔。
+const MIN_SURFACE_GAP = 0.0002;
 const shallows = new Color("#64dccc");
 const depths = new Color("#0b597b");
 
@@ -18,6 +20,21 @@ const depths = new Color("#0b597b");
 function height(elevation: number) {
   const d = elevation - SEA_LEVEL;
   return d < 0 ? d * 0.2 : 0.045 * d + 0.44 * d ** 3;
+}
+
+function waterHeight(elevation: number, level: number) {
+  const ground = height(elevation);
+  return level > elevation
+    ? Math.max(height(level), ground + MIN_SURFACE_GAP)
+    : Math.min(height(level), ground - MIN_SURFACE_GAP);
+}
+
+// 中心と角の中点（半径の 50%）を中心と同じ高さにする。
+// 2 回目の細分化でも内側は一定になり、外側だけが共有辺へ傾斜する。
+function midpointLevel(levels: Float64Array, a: number, b: number, cellCount: number) {
+  if (a < cellCount) return levels[a];
+  if (b < cellCount) return levels[b];
+  return (levels[a] + levels[b]) / 2;
 }
 
 export class PlanetSurface {
@@ -176,7 +193,7 @@ export class PlanetSurface {
     for (let j = 0; j < this.midpoints.length; j++) {
       const i = this.owners.length + j;
       const [a, b, u, v] = this.midpoints[j];
-      if (changed) h[i] = (h[a] + h[b]) / 2;
+      if (changed) h[i] = midpointLevel(h, a, b, cells.length);
       colors[i].copy(colors[a]).lerp(colors[b], 0.5);
       if (u < 0) {
         cover.setXY(i, (cover.getX(a) + cover.getX(b)) / 2, (cover.getY(a) + cover.getY(b)) / 2);
@@ -246,7 +263,7 @@ export class PlanetSurface {
       const i = this.owners.length + j;
       const [a, b, u, v] = this.midpoints[j];
       if (u < 0) {
-        w[i] = (w[a] + w[b]) / 2;
+        w[i] = midpointLevel(w, a, b, this.cellBounds.length);
       } else if (w[u] > h[u] && w[v] > h[v]) {
         w[i] = (w[u] + w[v]) / 2;
       } else {
@@ -260,7 +277,7 @@ export class PlanetSurface {
     const tint = new Color();
     for (let i = 0; i < w.length; i++) {
       const { x, y, z } = this.directions[i];
-      const radius = this.baseRadii[i] + height(w[i]);
+      const radius = this.baseRadii[i] + waterHeight(h[i], w[i]);
       maxRadius = Math.max(maxRadius, radius);
       position.setXYZ(i, x * radius, y * radius, z * radius);
       const shade = this.baseRadii[i] < SURFACE_RADIUS ? 0.7 : 1;
@@ -359,9 +376,11 @@ export class PlanetSurface {
   }
 
   outline(cellId: number) {
-    return this.outlines[cellId]?.map(i =>
-      this.directions[i].clone().multiplyScalar(this.baseRadii[i] + height(Math.max(this.waterLevels[i], this.elevations[i])) + 0.002)
-    );
+    return this.outlines[cellId]?.map(i => {
+      const elevation = this.elevations[i], level = this.waterLevels[i];
+      const top = level > elevation ? waterHeight(elevation, level) : height(elevation);
+      return this.directions[i].clone().multiplyScalar(this.baseRadii[i] + top + 0.002);
+    });
   }
 
   // 植生の根元を、所属セルの三角形だけに対して投影する。

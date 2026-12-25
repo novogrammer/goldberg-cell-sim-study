@@ -15,6 +15,64 @@ function sharedWater(water: BufferGeometry) {
 }
 
 describe("PlanetSurface", () => {
+  it.each([true, false])("地表と水面は中心から2リングまで同じ高さで、3リング目から傾斜する (五角形 %s)", isPentagon => {
+    const mesh = createGoldbergMesh(2);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
+    const id = mesh.cells.find(c => c.isPentagon === isPentagon)!.id;
+    const cells = mesh.cells.map(c => ({
+      ...c, elevation: c.id === id ? 0.6 : 0.2, waterVolume: c.area * (SOIL_RETENTION + 0.1)
+    }));
+    try {
+      surface.sync(cells);
+      const indices = surface.landMesh.geometry.index!.array;
+      const visited = new Set([id]);
+      for (let ring = 1; ring <= 3; ring++) {
+        const next = new Set<number>();
+        for (let i = 0; i < indices.length; i += 3) {
+          const triangle = indices.subarray(i, i + 3);
+          if (triangle.some(v => visited.has(v))) {
+            for (const v of triangle) if (!visited.has(v)) next.add(v);
+          }
+        }
+        expect(next.size).toBe(ring * cells[id].neighborCount);
+        for (const { geometry } of [surface.landMesh, surface.waterMesh]) {
+          const radius = (i: number) => new Vector3().fromBufferAttribute(geometry.attributes.position, i).length();
+          const center = radius(id);
+          for (const i of next) {
+            if (ring <= 2) expect(radius(i)).toBeCloseTo(center, 6);
+            else expect(radius(i)).toBeLessThan(center - 0.001);
+          }
+        }
+        for (const i of next) visited.add(i);
+      }
+    } finally {
+      surface.dispose();
+    }
+  });
+
+  it("ごく浅い水面と乾いた地表は平坦部でも境界でも十分に離れる", () => {
+    const mesh = createGoldbergMesh(2);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
+    const land = surface.landMesh.geometry.attributes.position;
+    const water = surface.waterMesh.geometry.attributes.position;
+    const point = new Vector3();
+    try {
+      for (const depth of [0.00001, 0]) {
+        surface.sync(mesh.cells.map(c => ({
+          ...c, elevation: 0.42, waterVolume: c.area * (SOIL_RETENTION + depth)
+        })));
+        let minGap = Infinity;
+        for (let i = 0; i < land.count; i++) {
+          const gap = point.fromBufferAttribute(water, i).length() - point.fromBufferAttribute(land, i).length();
+          minGap = Math.min(minGap, depth > 0 ? gap : -gap);
+        }
+        expect(minGap).toBeGreaterThan(0.0001);
+      }
+    } finally {
+      surface.dispose();
+    }
+  });
+
   it("標高を固定したまま低地が干上がり、高地が冠水しても地表と水面を選択できる", () => {
     const mesh = createGoldbergMesh(3);
     const surface = new PlanetSurface(mesh, new Data3DTexture());
