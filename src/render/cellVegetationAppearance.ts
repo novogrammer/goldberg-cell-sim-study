@@ -114,7 +114,7 @@ interface VegetationSizeMetrics {
 }
 
 export function getVegetationIndicatorState(cell: Cell): VegetationIndicatorState {
-  if (cell.terrainKind === "water" || cell.vegetation < MIN_VEGETATION_THRESHOLD) {
+  if (cell.vegetation < MIN_VEGETATION_THRESHOLD) {
     return {
       visibleTreeCount: 0,
       heightScale: 0,
@@ -290,11 +290,11 @@ export function syncPackedVegetationInstances(
       }
 
       const tree = layout.trees[index];
-      // 森同士は樹冠をつなぎ、草原側は低く、湖岸側はさらに小さくする。
+      // 隣の樹冠が密な方向へ広げ、疎な方向では低くする。
       let edge = 0;
       for (const { cellId, weight } of tree.influences) {
         const neighbor = cells[cellId];
-        edge += weight * (neighbor.terrainKind === "water" ? -1 : canopyDensity(neighbor.vegetation) - 0.5);
+        edge += weight * (canopyDensity(neighbor.vegetation) - 0.5);
       }
       const height = treeBaseHeight * state.heightScale * (1 - index * 0.08) * (1 + 0.42 * edge);
       const radius = treeBaseRadius * state.radiusScale * (1 - index * 0.035) * (1 + 0.6 * edge);

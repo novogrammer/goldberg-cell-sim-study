@@ -1,5 +1,6 @@
 import {
   BoxGeometry,
+  Data3DTexture,
   InstancedMesh,
   Matrix4,
   MeshBasicMaterial,
@@ -16,6 +17,8 @@ import {
   TREE_INSTANCE_COUNT,
   WEED_INSTANCE_COUNT
 } from "./cellVegetationAppearance";
+import { PlanetSurface } from "./PlanetSurface";
+import { SOIL_RETENTION } from "../sim/surfaceWater";
 import { createGoldbergMesh } from "../sim/goldberg";
 import type { Cell, CellFaceGeometry } from "../types";
 
@@ -68,12 +71,10 @@ function createVegetationTestMesh(capacity: number) {
 const surface = { vegetationRadius: () => 1.12 };
 
 describe("cellVegetationAppearance", () => {
-  it("water セルには植生オブジェクトを出さない", () => {
-    const state = getVegetationIndicatorState(
-      createCell({ terrainKind: "water", vegetation: 1 })
-    );
-
-    expect(state.visibleTreeCount).toBe(0);
+  it("植生量と水分が同じなら地形区分で表示を変えない", () => {
+    const cell = createCell({ vegetation: 1 });
+    expect(getVegetationIndicatorState({ ...cell, terrainKind: "water" }))
+      .toEqual(getVegetationIndicatorState(cell));
   });
 
   it("vegetation が高いほど木の本数と植生のスケールを増やす", () => {
@@ -232,7 +233,7 @@ describe("cellVegetationAppearance", () => {
     expect(maxOffset).toBeLessThan(1);
   });
 
-  it.each([true, false])("隣接する森・草原・湖に面した木の大きさだけを変える (isPentagon=%s)", isPentagon => {
+  it.each([true, false])("樹形は隣の植生量に応じて変わり、地形区分には依存しない (isPentagon=%s)", isPentagon => {
     const { cells, geometry } = createGoldbergMesh(3);
     const cell = cells.find(c => c.isPentagon === isPentagon)!;
     const face = geometry.faces[cell.id];
@@ -269,10 +270,10 @@ describe("cellVegetationAppearance", () => {
     neighbor.terrainKind = "water";
     const lake = sample();
 
-    expect(lake[0]).toEqual(forest[0]);
+    expect(lake).toEqual(grass);
+    expect(grass[0]).toEqual(forest[0]);
     expect(lake[1].root).toEqual(forest[1].root);
     for (const axis of ["x", "y", "z"] as const) {
-      expect(lake[1].size[axis]).toBeLessThan(grass[1].size[axis]);
       expect(grass[1].size[axis]).toBeLessThan(forest[1].size[axis]);
     }
     expect(lake.slice(2).some((tree, i) => tree.size.equals(forest[i + 2].size))).toBe(true);
@@ -338,26 +339,31 @@ describe("cellVegetationAppearance", () => {
     }
   });
 
-  it("water セルは vegetation 描画から除外する", () => {
-    const treeMesh = createVegetationTestMesh(TREE_INSTANCE_COUNT * 2);
-    const weedMesh = createVegetationTestMesh(WEED_INSTANCE_COUNT * 2);
-    const landCell = createCell({ id: 0, vegetation: 0.9 });
-    const waterCell = createCell({ id: 1, terrainKind: "water", vegetation: 1 });
-    const layouts = new Map([
-      [landCell.id, createCellVegetationLayout(createFace({ cellId: 0 }), landCell)],
-      [waterCell.id, createCellVegetationLayout(createFace({ cellId: 1 }), waterCell)]
-    ]);
-    const landState = getVegetationIndicatorState(landCell);
-
-    syncPackedVegetationInstances(
-      treeMesh,
-      weedMesh,
-      [landCell, waterCell],
-      (cellId) => layouts.get(cellId),
-      surface
-    );
-
-    expect(treeMesh.count).toBe(landState.visibleTreeCount);
-    expect(weedMesh.count).toBe(6);
+  it("水場の草木は冠水しても水が引いても同じ地表に根付く", () => {
+    const mesh = createGoldbergMesh(2);
+    const cell = mesh.cells.find(c => c.terrainKind === "water")!;
+    cell.vegetation = 1;
+    const layout = createCellVegetationLayout(mesh.geometry.faces[cell.id], cell);
+    const ground = new PlanetSurface(mesh, new Data3DTexture());
+    const trees = createVegetationTestMesh(TREE_INSTANCE_COUNT);
+    const weeds = createVegetationTestMesh(WEED_INSTANCE_COUNT);
+    const sample = (depth: number) => {
+      cell.waterVolume = cell.area * (SOIL_RETENTION + depth);
+      ground.sync(mesh.cells);
+      syncPackedVegetationInstances(
+        trees, weeds, mesh.cells, id => id === cell.id ? layout : undefined, ground
+      );
+      expect(trees.count).toBe(TREE_INSTANCE_COUNT);
+      expect(weeds.count).toBe(6);
+      return [trees.instanceMatrix.array.slice(), weeds.instanceMatrix.array.slice()];
+    };
+    try {
+      const dry = sample(0);
+      expect(sample(0.05)).toEqual(dry);
+      expect(sample(0.4)).toEqual(dry);
+      expect(sample(0)).toEqual(dry);
+    } finally {
+      ground.dispose();
+    }
   });
 });
