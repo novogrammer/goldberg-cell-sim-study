@@ -1,9 +1,10 @@
 import {
   BufferAttribute, BufferGeometry, CubicBezierCurve3, DynamicDrawUsage, Float32BufferAttribute,
-  MeshBasicMaterial, Mesh, Vector3
+  MathUtils, Mesh, Vector3
 } from "three/webgpu";
 import type { Cell, CellFaceGeometry } from "../types";
-import { SURFACE_RADIUS, type PlanetSurface } from "./PlanetSurface";
+import { SURFACE_RADIUS, type PlanetSurface, type SurfaceSamples } from "./PlanetSurface";
+import { createWaterSurfaceMaterial } from "./surfaceCellMaterial";
 
 const SEGMENTS = 24;
 const ROWS = SEGMENTS + 1;
@@ -22,11 +23,20 @@ function downstream(cell: Cell, cells: Cell[]) {
     ? out.targetId : -1;
 }
 
+interface RiverStrip extends SurfaceSamples {
+  points: Float32Array;
+  depths: Float32Array;
+}
+
 export class RiverPaths {
-  readonly mesh = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: "#36bad5" }));
+  readonly mesh = new Mesh(new BufferGeometry(), createWaterSurfaceMaterial());
   private readonly positions: Float32BufferAttribute;
+  private readonly normals: Float32BufferAttribute;
+  private readonly shore: Float32BufferAttribute;
+  private readonly bed: Float32BufferAttribute;
   private readonly paths;
   private readonly targets: Int32Array;
+  private readonly maxHalfWidth: number;
   private readonly halfWidths: Float64Array;
   private readonly widthChanged: Uint8Array;
 
@@ -36,9 +46,10 @@ export class RiverPaths {
         .addScaledVector(new Vector3(...face.tangent), face.inradius * 0.18 * jitter(2 * face.cellId))
         .addScaledVector(new Vector3(...face.bitangent), face.inradius * 0.18 * jitter(2 * face.cellId + 1))
         .normalize(),
-      elevation: NaN, incoming: 0, main: -1, target: -1, points: new Float32Array(0)
+      elevation: NaN, incoming: 0, main: -1, target: -1, strip: null as RiverStrip | null
     }));
     this.targets = new Int32Array(faces.length);
+    this.maxHalfWidth = 0.12 * faces.reduce((sum, face) => sum + face.inradius, 0) / faces.length;
     this.halfWidths = new Float64Array(faces.length);
     this.widthChanged = new Uint8Array(faces.length);
     // 1 セルにつき流出は最大 1 辺。1 辺は境界の両側の曲線 2 本で構成する。
@@ -63,6 +74,14 @@ export class RiverPaths {
     this.positions = new Float32BufferAttribute(capacity * FLOATS_PER_STRIP, 3);
     this.positions.setUsage(DynamicDrawUsage);
     this.mesh.geometry.setAttribute("position", this.positions);
+    const count = this.positions.count;
+    this.normals = new Float32BufferAttribute(count * 3, 3).setUsage(DynamicDrawUsage);
+    this.shore = new Float32BufferAttribute(count * 4, 4).setUsage(DynamicDrawUsage);
+    this.bed = new Float32BufferAttribute(count * 3, 3).setUsage(DynamicDrawUsage);
+    this.mesh.geometry.setAttribute("normal", this.normals);
+    this.mesh.geometry.setAttribute("shore", this.shore);
+    this.mesh.geometry.setAttribute("bedColor", this.bed);
+    this.mesh.receiveShadow = true;
     this.mesh.name = "RiverPaths";
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
@@ -96,6 +115,16 @@ export class RiverPaths {
           resized |= this.widthChanged[neighbors[i]];
         }
       }
+      // 深く沈んだ部分は省く。岸を含むセルでは水面下まで伸ばして深度テストに任せる。
+      if ((incoming || target >= 0) && this.surface.isSubmerged(id, LIFT * 3)) {
+        if (path.strip) {
+          path.strip = null;
+          path.incoming = 0;
+          path.target = -1;
+          changed = true;
+        }
+        continue;
+      }
       if (!terrainChanged && !resized && incoming === path.incoming && target === path.target) continue;
       changed = true;
       const sources = neighbors.filter(n => this.targets[n] === id);
@@ -108,22 +137,54 @@ export class RiverPaths {
       }
       path.incoming = incoming;
       path.target = target;
-      path.points = this.buildCell(id, sources);
+      path.strip = this.buildCell(id, sources);
     }
-    if (!changed) return;
-    let offset = 0;
-    for (const { points } of this.paths) {
-      if (points.length) this.positions.array.set(points, offset);
-      offset += points.length;
+    let count = 0;
+    for (const { strip } of this.paths) {
+      if (!strip) continue;
+      if (changed) this.positions.array.set(strip.points, count * 3);
+      this.updateWater(strip, count);
+      count += strip.points.length / 3;
     }
-    this.mesh.visible = offset > 0;
-    this.mesh.geometry.setDrawRange(0, offset / FLOATS_PER_STRIP * INDICES_PER_STRIP);
-    this.positions.clearUpdateRanges();
-    if (offset) this.positions.addUpdateRange(0, offset);
-    this.positions.needsUpdate = true;
+    this.mesh.visible = count > 0;
+    this.mesh.geometry.setDrawRange(0, count * 3 / FLOATS_PER_STRIP * INDICES_PER_STRIP);
+    if (!count) return;
+    for (const attr of [this.positions, this.normals, this.shore, this.bed]) {
+      if (attr === this.positions && !changed) continue;
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, count * attr.itemSize);
+      attr.needsUpdate = true;
+    }
   }
 
-  private crossing(id: number, neighbor: number, halfWidth: number) {
+  private updateWater(strip: RiverStrip, start: number) {
+    const { indices, weights, depths } = strip;
+    const water = this.surface.waterMesh.geometry.attributes;
+    const landNormals = this.surface.landMesh.geometry.attributes.normal.array;
+    const normals = water.normal.array, bed = water.bedColor.array, shore = water.shore.array;
+    // 水面の描画半径が川に達するまでに、色と法線をその地点の海・湖に揃える。
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = indices[i], b = indices[i + 1], c = indices[i + 2];
+      const u = weights[i], v = weights[i + 1], w = weights[i + 2];
+      const gap = shore[4 * a] * u + shore[4 * b] * v + shore[4 * c] * w;
+      const depth = shore[4 * a + 1] * u + shore[4 * b + 1] * v + shore[4 * c + 1] * w;
+      const shade = shore[4 * a + 3] * u + shore[4 * b + 3] * v + shore[4 * c + 3] * w;
+      const blend = MathUtils.smoothstep(gap, LIFT * 0.35, LIFT);
+      const riverDepth = depths[Math.floor(i / 9)];
+      // 川の帯には海岸の砂色をつけない。岸の判定に使う地表との差は常に正。
+      this.shore.setXYZW(start + i / 3, LIFT, MathUtils.lerp(riverDepth, depth, blend), 0, shade);
+      for (let k = 0; k < 3; k++) {
+        const x = 3 * a + k, y = 3 * b + k, z = 3 * c + k;
+        const out = start * 3 + i + k;
+        this.bed.array[out] = bed[x] * u + bed[y] * v + bed[z] * w;
+        const ground = landNormals[x] * u + landNormals[y] * v + landNormals[z] * w;
+        const lake = normals[x] * u + normals[y] * v + normals[z] * w;
+        this.normals.array[out] = MathUtils.lerp(ground, lake, blend);
+      }
+    }
+  }
+
+  private crossing(id: number, neighbor: number, halfWidth: number, strip: RiverStrip, edgeStart: number) {
     const a = Math.min(id, neighbor), b = Math.max(id, neighbor);
     const vertices = this.faces[a].vertexIndices;
     const other = this.faces[b].vertexIndices;
@@ -133,14 +194,25 @@ export class RiverPaths {
     const mid = 0.5 + 0.2 * jitter(a * this.faces.length + b);
     // 両側で同じ共有辺を使い、セルから見た左右だけを反転する。
     const sign = id === a ? 1 : -1;
-    return [at(mid - sign * offset), at(mid), at(mid + sign * offset)];
+    return [-1, 0, 1].map((side, i) =>
+      this.surface.edgePoint(a, edge, mid + side * sign * offset, strip, edgeStart + i * 3)
+    );
+  }
+
+  // 浅瀬の色と波のための深さ。境界の両側で同じ川幅には同じ値を使う。
+  private visualDepth(halfWidth: number) {
+    return 0.014 + 0.028 * Math.min(1, halfWidth / this.maxHalfWidth);
   }
 
   private buildCell(id: number, sources: number[]) {
     const { hub, main, target } = this.paths[id];
     const connections = target < 0 ? sources : [...sources, target];
+    if (!connections.length) return null;
     const points = new Float32Array(connections.length * FLOATS_PER_STRIP);
-    if (!connections.length) return points;
+    const strip = {
+      points, indices: new Uint32Array(points.length), weights: new Float32Array(points.length),
+      depths: new Float32Array(connections.length * ROWS)
+    };
 
     const center = new Vector3(...this.faces[id].normal);
     const from = main < 0 ? hub : this.paths[main].hub;
@@ -151,7 +223,8 @@ export class RiverPaths {
     let offset = 0;
     for (const n of connections) {
       const halfWidth = this.halfWidths[n === target ? id : n];
-      const edge = this.crossing(id, n, halfWidth);
+      const edge = this.crossing(id, n, halfWidth, strip, offset + SEGMENTS * 9);
+      strip.depths[offset / 9 + SEGMENTS] = this.visualDepth(halfWidth);
       const end = edge[1].clone().normalize();
       const length = hub.distanceTo(end);
       // 中心から境界へ両側を描く。本流の入口・出口では接線を反転する。
@@ -174,6 +247,7 @@ export class RiverPaths {
         side.crossVectors(point, side).normalize();
         const width = trunk ? junctionWidth + (halfWidth - junctionWidth) * t
           : halfWidth * Math.min(1, t * (joined ? 6 : 2));
+        strip.depths[offset / 9] = this.visualDepth(width);
         for (let j = -1; j <= 1; j++) {
           vertex.copy(point).addScaledVector(side, j * width / SURFACE_RADIUS).normalize();
           vertex.toArray(points, offset);
@@ -184,7 +258,7 @@ export class RiverPaths {
       for (let j = 0; j < 3; j++) {
         for (let k = start + j * 3; k < offset; k += 9) {
           vertex.fromArray(points, k);
-          vertex.multiplyScalar(this.surface.radiusAt(id, vertex) + LIFT).toArray(points, k);
+          vertex.multiplyScalar(this.surface.radiusAt(id, vertex, strip, k) + LIFT).toArray(points, k);
         }
       }
       for (const p of edge) {
@@ -192,7 +266,7 @@ export class RiverPaths {
         offset += 3;
       }
     }
-    return points;
+    return strip;
   }
 
   dispose() {

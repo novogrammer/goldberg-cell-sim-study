@@ -114,3 +114,74 @@ it("移動体積が4倍になると中心線を動かさずに幅が倍になり
     surface.dispose();
   }
 });
+
+it("川幅に応じた浅瀬の色を使い、水位だけの変化で湖の水深に近づいて再び戻る", () => {
+  const { a, center, rivers, surface, sync } = setup();
+  try {
+    a.area = 0.012;
+    a.waterVolume = center.waterVolume = 0;
+    a.surfaceOutflow = { targetId: center.id, volume: (0.04 / 75) ** 2 };
+    const points = sync();
+    const { shore, normal, bedColor, position } = rivers.mesh.geometry.attributes;
+    const half = points.length / 2;
+    const edge = half - 2;
+    const nearLake = (center.id < a.id ? 0 : half) + 3;
+    const narrow = shore.getY(edge);
+    a.surfaceOutflow.volume *= 4;
+    const wide = sync();
+    expect(shore.getY(edge)).toBeGreaterThan(narrow);
+    expect(shore.getY(edge)).toBe(shore.getY(points.length - 2));
+    expect(new Vector3().fromBufferAttribute(bedColor, edge))
+      .toEqual(new Vector3().fromBufferAttribute(bedColor, points.length - 2));
+    const dry = shore.getY(nearLake);
+    const before = position.array.slice(0, points.length * 3);
+    center.waterVolume = center.area * (0.01 + 0.005);
+    sync();
+    const shallow = shore.getY(nearLake);
+    expect(shallow).toBeLessThan(dry);
+    expect(shallow).toBeGreaterThan(0.005);
+    center.waterVolume = center.area * (0.01 + 0.06);
+    expect(sync()).toEqual(wide);
+    expect(shore.getY(nearLake)).toBeCloseTo(0.06, 5);
+    expect(new Vector3().fromBufferAttribute(normal, nearLake).length()).toBeGreaterThan(0.9);
+    center.waterVolume = 0;
+    sync();
+    expect(shore.getY(nearLake)).toBe(dry);
+    expect(position.array.slice(0, points.length * 3)).toEqual(before);
+  } finally {
+    rivers.dispose();
+    surface.dispose();
+  }
+});
+
+it("深く水没した流路を省き、水が引いたら流出先と幅が同じでも再表示する", () => {
+  const mesh = createGoldbergMesh(2);
+  const cells = mesh.cells;
+  const source = cells[0], lake = cells[source.neighbors[0]];
+  for (const cell of cells) {
+    cell.elevation = 0.35;
+    cell.waterVolume = 0;
+  }
+  source.elevation = 0.36;
+  source.surfaceOutflow = { targetId: lake.id, volume: 0.001 };
+  const surface = new PlanetSurface(mesh, new Data3DTexture());
+  const rivers = new RiverPaths(mesh.geometry.faces, surface);
+  const sync = () => {
+    surface.sync(cells);
+    rivers.sync(cells);
+    return rivers.mesh.geometry.drawRange.count;
+  };
+  try {
+    const initial = sync();
+    expect(initial).toBeGreaterThan(0);
+    for (const cell of cells) cell.waterVolume = 0.15 * cell.area;
+    expect(sync()).toBe(0);
+    expect(rivers.mesh.visible).toBe(false);
+    for (const cell of cells) cell.waterVolume = 0;
+    expect(sync()).toBe(initial);
+    expect(rivers.mesh.visible).toBe(true);
+  } finally {
+    rivers.dispose();
+    surface.dispose();
+  }
+});

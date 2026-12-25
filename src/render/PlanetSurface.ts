@@ -1,5 +1,5 @@
 import {
-  BufferGeometry, Color, type Data3DTexture, Float32BufferAttribute, Mesh, Ray, Sphere, Vector3
+  BufferGeometry, Color, type Data3DTexture, Float32BufferAttribute, Mesh, Ray, Sphere, Triangle, Vector3
 } from "three/webgpu";
 
 import { surfaceWaterDepth } from "../sim/surfaceWater";
@@ -33,6 +33,13 @@ function midpointLevel(levels: Float64Array, a: number, b: number, cellCount: nu
   if (a < cellCount) return levels[a];
   if (b < cellCount) return levels[b];
   return (levels[a] + levels[b]) / 2;
+}
+
+// 地表と水面は同じ分割を使う。地表への投影時に頂点と重みを保存すれば、
+// 水位や植生だけが変化したときはレイを再計算せず同じ場所を参照できる。
+export interface SurfaceSamples {
+  indices: Uint32Array;
+  weights: Float32Array;
 }
 
 export class PlanetSurface {
@@ -399,18 +406,33 @@ export class PlanetSurface {
     return this.radii[cellId][slot] ??= this.radiusAt(cellId, direction);
   }
 
-  // 細分化後の共有辺に沿って補間し、境界上のレイ判定の丸め誤差を避ける。
-  edgePoint(cellId: number, edge: number, fraction: number) {
-    const outline = this.outlines[cellId];
-    const offset = (edge + fraction) * 4;
-    const i = Math.floor(offset);
-    const positions = this.landMesh.geometry.attributes.position;
-    const a = new Vector3().fromBufferAttribute(positions, outline[i % outline.length]);
-    const b = new Vector3().fromBufferAttribute(positions, outline[(i + 1) % outline.length]);
-    return a.lerp(b, offset - i);
+  // 海底など、全頂点で十分な深さがあるセルを流路の生成前に除く。
+  isSubmerged(cellId: number, clearance: number) {
+    const { index, attributes } = this.waterMesh.geometry;
+    const shore = attributes.shore.array, indices = index!.array;
+    for (let i = this.starts[cellId] * 3; i < this.starts[cellId + 1] * 3; i++) {
+      if (shore[indices[i] * 4] <= clearance) return false;
+    }
+    return true;
   }
 
-  radiusAt(cellId: number, direction: Vector3) {
+  // 細分化後の共有辺に沿って補間し、境界上のレイ判定の丸め誤差を避ける。
+  edgePoint(cellId: number, edge: number, fraction: number, samples?: SurfaceSamples, offset = 0) {
+    const outline = this.outlines[cellId];
+    const offsetOnEdge = (edge + fraction) * 4;
+    const i = Math.floor(offsetOnEdge);
+    const positions = this.landMesh.geometry.attributes.position;
+    const u = outline[i % outline.length], v = outline[(i + 1) % outline.length];
+    if (samples) {
+      samples.indices.set([u, v, v], offset);
+      samples.weights.set([1 - (offsetOnEdge - i), offsetOnEdge - i, 0], offset);
+    }
+    const a = new Vector3().fromBufferAttribute(positions, u);
+    const b = new Vector3().fromBufferAttribute(positions, v);
+    return a.lerp(b, offsetOnEdge - i);
+  }
+
+  radiusAt(cellId: number, direction: Vector3, samples?: SurfaceSamples, offset = 0) {
     const { index, attributes } = this.landMesh.geometry;
     const indices = index!.array;
     const ray = new Ray(new Vector3(), direction);
@@ -436,8 +458,20 @@ export class PlanetSurface {
       c.fromBufferAttribute(attributes.position, indices[3 * t + 2]);
       if (ray.intersectTriangle(a, b, c, false, hit)) {
         this.lastTriangle = t;
-        return hit.length();
+        const radius = hit.length();
+        if (samples) {
+          samples.indices[offset] = indices[3 * t];
+          samples.indices[offset + 1] = indices[3 * t + 1];
+          samples.indices[offset + 2] = indices[3 * t + 2];
+          Triangle.getBarycoord(hit, a, b, c, hit);
+          hit.toArray(samples.weights, offset);
+        }
+        return radius;
       }
+    }
+    if (samples) {
+      samples.indices[offset] = cellId;
+      samples.weights[offset] = 1;
     }
     return SURFACE_RADIUS + height(this.elevations[cellId]);
   }
