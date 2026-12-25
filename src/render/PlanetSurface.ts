@@ -13,8 +13,6 @@ export const SURFACE_RADIUS = 1.12;
 const DRY_GAP = 0.001;
 // 最遠ズームでも地表と水面の深度が競合しないよう、描画半径で確保する間隔。
 const MIN_SURFACE_GAP = 0.0002;
-const shallows = new Color("#64dccc");
-const depths = new Color("#0b597b");
 
 // 標高と水位は同じ単位で補間し、頂点位置を決めるときだけ描画用の高さに変換する。
 function height(elevation: number) {
@@ -145,11 +143,15 @@ export class PlanetSurface {
     for (let i = 0; i < splitIndices.length; i++) {
       this.vertexCells[splitIndices[i]] = this.triangleCells[Math.floor(i / 3)];
     }
+    // x: 描画半径の差、y: 補正前の水位と標高の差、z: 地質、w: 面取りの明度。
+    const shore = new Float32BufferAttribute(vertexCount * 4, 4);
     for (const geometry of [land, water]) {
       geometry.setIndex(splitIndices);
       geometry.setAttribute("position", new Float32BufferAttribute(vertexCount * 3, 3));
-      geometry.setAttribute("color", new Float32BufferAttribute(vertexCount * 3, 3));
+      geometry.setAttribute("shore", shore);
     }
+    land.setAttribute("color", new Float32BufferAttribute(vertexCount * 3, 3));
+    water.setAttribute("bedColor", land.attributes.color);
     water.setAttribute("normal", new Float32BufferAttribute(vertexCount * 3, 3));
     water.boundingSphere = new Sphere();
     land.setAttribute("groundCover", new Float32BufferAttribute(vertexCount * 2, 2));
@@ -165,6 +167,7 @@ export class PlanetSurface {
     const colors = this.colors;
     // 水底も地表と同じ属性を保ち、水が引いたときにそのまま露出する。
     const cover = land.attributes.groundCover;
+    const shore = land.attributes.shore;
     for (const cell of cells) {
       if (h[cell.id] !== cell.elevation) {
         changed = true;
@@ -174,6 +177,7 @@ export class PlanetSurface {
       }
       colorForCell(cell, colors[cell.id]);
       cover.setXY(cell.id, cell.vegetation, cell.moisture);
+      shore.setZ(cell.id, cell.geology);
       const depth = surfaceWaterDepth(cell.waterVolume, cell.area);
       const level = depth > 0 ? cell.elevation + depth : cell.elevation - DRY_GAP;
       if (w[cell.id] !== level) {
@@ -184,6 +188,7 @@ export class PlanetSurface {
     for (let i = cells.length; i < this.owners.length; i++) {
       const [a, b, c] = this.owners[i];
       if (changed) h[i] = (h[a] + h[b] + h[c]) / 3;
+      shore.setZ(i, (shore.getZ(a) + shore.getZ(b) + shore.getZ(c)) / 3);
       colors[i].copy(colors[a]).add(colors[b]).add(colors[c]).multiplyScalar(1 / 3);
       cover.setXY(i,
         (cover.getX(a) + cover.getX(b) + cover.getX(c)) / 3,
@@ -194,6 +199,7 @@ export class PlanetSurface {
       const i = this.owners.length + j;
       const [a, b, u, v] = this.midpoints[j];
       if (changed) h[i] = midpointLevel(h, a, b, cells.length);
+      shore.setZ(i, (shore.getZ(a) + shore.getZ(b)) / 2);
       colors[i].copy(colors[a]).lerp(colors[b], 0.5);
       if (u < 0) {
         cover.setXY(i, (cover.getX(a) + cover.getX(b)) / 2, (cover.getY(a) + cover.getY(b)) / 2);
@@ -213,6 +219,7 @@ export class PlanetSurface {
     for (let i = 0; i < h.length; i++) {
       const { r, g, b } = colors[i];
       const shade = this.baseRadii[i] < SURFACE_RADIUS ? 0.7 : 1;
+      shore.setW(i, shade);
       land.attributes.color.setXYZ(i, r * shade, g * shade, b * shade);
       if (!changed) continue;
       const { x, y, z } = this.directions[i];
@@ -225,10 +232,13 @@ export class PlanetSurface {
       const source = this.boundarySources[j];
       const target = h.length + j;
       color.setXYZ(target, color.getX(source), color.getY(source), color.getZ(source));
+      shore.setZ(target, shore.getZ(source));
+      shore.setW(target, shore.getW(source));
       cover.setXY(target, cover.getX(source), cover.getY(source));
       if (!changed) continue;
       position.setXYZ(target, position.getX(source), position.getY(source), position.getZ(source));
     }
+    shore.needsUpdate = true;
     cover.needsUpdate = true;
     land.attributes.color.needsUpdate = true;
     if (changed) {
@@ -272,26 +282,22 @@ export class PlanetSurface {
       }
     }
     const water = this.waterMesh.geometry;
-    const { position, color } = water.attributes;
+    const { position, shore } = water.attributes;
     let maxRadius = 0;
-    const tint = new Color();
     for (let i = 0; i < w.length; i++) {
       const { x, y, z } = this.directions[i];
       const radius = this.baseRadii[i] + waterHeight(h[i], w[i]);
       maxRadius = Math.max(maxRadius, radius);
       position.setXYZ(i, x * radius, y * radius, z * radius);
-      const shade = this.baseRadii[i] < SURFACE_RADIUS ? 0.7 : 1;
-      tint.copy(shallows).lerp(depths, 1 - Math.exp(Math.min(0, h[i] - w[i]) * 15));
-      color.setXYZ(i, tint.r * shade, tint.g * shade, tint.b * shade);
+      shore.setXY(i, radius - this.baseRadii[i] - height(h[i]), w[i] - h[i]);
     }
     for (let j = 0; j < this.boundarySources.length; j++) {
       const source = this.boundarySources[j];
       const target = w.length + j;
       position.setXYZ(target, position.getX(source), position.getY(source), position.getZ(source));
-      color.setXYZ(target, color.getX(source), color.getY(source), color.getZ(source));
+      shore.setXY(target, shore.getX(source), shore.getY(source));
     }
     position.needsUpdate = true;
-    color.needsUpdate = true;
     water.boundingSphere!.radius = maxRadius + 1e-7;
     this.updateWaterNormals();
   }

@@ -50,6 +50,35 @@ describe("PlanetSurface", () => {
     }
   });
 
+  it("岸は描画上の高低差、浅瀬は実際の水深と最新の地表色を使う", () => {
+    const mesh = createGoldbergMesh(2);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
+    const cells = mesh.cells.map(c => ({
+      ...c, elevation: 0.42, geology: 0.25, vegetation: 0, waterVolume: c.area * SOIL_RETENTION
+    }));
+    try {
+      cells[0].waterVolume += cells[0].area * 0.00001;
+      surface.sync(cells);
+      const land = surface.landMesh.geometry.attributes;
+      const water = surface.waterMesh.geometry.attributes;
+      expect(water.shore === land.shore).toBe(true);
+      expect(water.shore.getX(0)).toBeGreaterThan(0.0001);
+      expect(water.shore.getX(1)).toBeLessThan(0);
+      expect(water.shore.getY(0)).toBeCloseTo(0.00001, 9);
+      expect(water.shore.getZ(0)).toBe(0.25);
+      const before = water.bedColor.getX(0);
+      cells[0].vegetation = 0.9;
+      cells[0].geology = 0.8;
+      expect(surface.sync(cells)).toBe(false);
+      expect(water.bedColor.getX(0)).not.toBe(before);
+      expect(water.bedColor.getX(0)).toBe(land.color.getX(0));
+      expect(water.shore.getZ(0)).toBeCloseTo(0.8);
+      expect(surface.waterMesh.material.transparent).toBe(false);
+    } finally {
+      surface.dispose();
+    }
+  });
+
   it("ごく浅い水面と乾いた地表は平坦部でも境界でも十分に離れる", () => {
     const mesh = createGoldbergMesh(2);
     const surface = new PlanetSurface(mesh, new Data3DTexture());
@@ -94,13 +123,13 @@ describe("PlanetSurface", () => {
         expect(surface.sync(cells)).toBe(false);
         expect(front() === surface.waterMesh).toBe(true);
         expect(surface.pickCell(ray.ray)).toBe(cell.id);
-        const deep = water.color.getX(cell.id);
+        expect(water.shore.getY(cell.id)).toBeCloseTo(0.08);
         const radius = () => new Vector3().fromBufferAttribute(water.position, cell.id).length();
         const high = radius();
         cell.waterVolume -= 0.04 * cell.area;
         surface.sync(cells);
         expect(radius()).toBeLessThan(high);
-        expect(water.color.getX(cell.id)).toBeGreaterThan(deep);
+        expect(water.shore.getY(cell.id)).toBeCloseTo(0.04);
         cell.waterVolume = 0;
         surface.sync(cells);
         expect(front() === surface.landMesh).toBe(true);
@@ -237,7 +266,7 @@ describe("PlanetSurface", () => {
         const [first, ...others] = byCell.values();
         for (const other of others) {
           expect(other).not.toBe(first);
-          for (const attr of [position, color, groundCover]) {
+          for (const attr of [position, color, groundCover, land.attributes.shore]) {
             expect(attr.array.slice(first * attr.itemSize, (first + 1) * attr.itemSize))
               .toEqual(attr.array.slice(other * attr.itemSize, (other + 1) * attr.itemSize));
           }
