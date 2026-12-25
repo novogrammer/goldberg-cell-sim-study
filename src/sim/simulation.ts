@@ -1,4 +1,5 @@
 import { SEA_LEVEL } from "./goldberg";
+import { SurfaceWater } from "./surfaceWater";
 import type { Cell, SimulationRuleConfig, SimulationStepContext } from "../types";
 
 export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
@@ -10,8 +11,7 @@ export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
   cloudEvaporationRate: 0.02,
   rainThreshold: 0.025,
   rainRate: 0.12,
-  waterSourceStrength: 0.85,
-  moistureSpread: 0.28,
+  moistureSpread: 0.028,
   moistureDecay: 0.1,
   moistureRetentionFromGeology: 0.12,
   vegetationMoistureConsumption: 0.09,
@@ -66,33 +66,22 @@ export function getNeighborVegetationInfluence(cell: Cell, cells: Cell[]): numbe
   return sum / cell.neighborCount;
 }
 
-function evaporate(cell: Cell, config: SimulationRuleConfig) {
-  const retention = cell.terrainKind === "water"
+// 水蒸気量・雲量 1 に相当する水深。
+const ATMOSPHERE_DEPTH_UNIT = 0.01;
+
+function evapotranspire(cell: Cell, water: SurfaceWater, config: SimulationRuleConfig) {
+  const { id, area, waterVapor } = cell;
+  const moisture = water.moisture(id);
+  const retention = water.waterDepth(id) > 0
     ? 1
     : Math.max(0.12, 1 - cell.geology * config.moistureRetentionFromGeology);
-  const available = cell.moisture * config.moistureDecay * retention;
   const sunlightFactor = config.nightEvaporationRatio + (1 - config.nightEvaporationRatio) * cell.sunlight;
-  return available * sunlightFactor * (1 - cell.waterVapor) * (1 - cell.cloudCover);
-}
-
-export function updateMoisture(
-  cell: Cell,
-  cells: Cell[],
-  context: SimulationStepContext,
-  evaporation = evaporate(cell, context.config)
-): number {
-  if (cell.terrainKind === "water") return 1;
-  const { waterSourceStrength, moistureSpread, vegetationMoistureConsumption } = context.config;
-  const sourceGain = getAdjacentWaterInfluence(cell, cells) * waterSourceStrength * (1 - cell.moisture);
-  // 両側で同じ面積を使い、五角形と六角形の間でも水の移動量を一致させる。
-  let diffusion = 0;
-  for (const id of cell.neighbors) {
-    const other = cells[id];
-    const area = Math.min(cell.area / cell.neighborCount, other.area / other.neighborCount);
-    diffusion += (other.moisture - cell.moisture) * area / cell.area;
-  }
-  const consumption = cell.vegetation * vegetationMoistureConsumption * cell.moisture;
-  return clamp01(cell.moisture + sourceGain + diffusion * moistureSpread - evaporation - consumption);
+  const evaporation = moisture * config.moistureDecay * retention * sunlightFactor * (1 - waterVapor) * (1 - cell.cloudCover);
+  const transpiration = cell.vegetation * config.vegetationMoistureConsumption * moisture;
+  const unit = area * ATMOSPHERE_DEPTH_UNIT;
+  const volume = Math.min(water.waterVolume[id], unit * Math.min(evaporation + transpiration, 1 - waterVapor));
+  water.waterVolume[id] -= volume;
+  return Math.min(1, waterVapor + volume / unit);
 }
 
 export function updateVegetation(
@@ -220,17 +209,16 @@ export function stepSimulation(
 ): Cell[] {
   const context: SimulationStepContext = { config };
 
-  const evaporation = Float64Array.from(cells, c => evaporate(c, config));
-  const vapor = Float64Array.from(cells, c => c.waterVapor + evaporation[c.id]);
+  const water = new SurfaceWater(cells);
+  const vapor = Float64Array.from(cells, cell => evapotranspire(cell, water, config));
+  water.diffuse(config.moistureSpread);
   const clouds = Float64Array.from(cells, c => c.cloudCover);
   advect(cells, vapor, config.windSpeed);
   advect(cells, clouds, config.windSpeed);
 
-  const moistureStaged = cells.map(cell => {
+  const next = cells.map(cell => {
     const { id } = cell;
-    const ground = updateMoisture(cell, cells, context, evaporation[id]);
-    // 水場は水面を基準にし、陸では標高が高いほど飽和水蒸気量を下げる。
-    const altitude = cell.terrainKind === "water" ? 0 : clamp01((cell.elevation - SEA_LEVEL) / (1 - SEA_LEVEL));
+    const altitude = clamp01((cell.elevation - SEA_LEVEL) / (1 - SEA_LEVEL));
     const saturation = clamp01(config.vaporSaturation - config.altitudeSaturationDrop * altitude);
     // 正なら凝結、負なら雲の再蒸発。移動先の空き容量を超えない。
     const excess = vapor[id] - saturation;
@@ -238,33 +226,28 @@ export function stepSimulation(
       ? Math.min(excess * config.condensationRate, 1 - clouds[id])
       : -Math.min(-excess * config.cloudEvaporationRate, clouds[id]);
     const cloud = clouds[id] + condensed;
-    const rain = Math.min(
-      Math.max(0, cloud - config.rainThreshold) * config.rainRate,
-      cell.terrainKind === "water" ? 1 : 1 - ground
-    );
+    const rain = Math.max(0, cloud - config.rainThreshold) * config.rainRate;
+    water.waterVolume[id] += rain * cell.area * ATMOSPHERE_DEPTH_UNIT;
     return {
       ...cell,
       nextWaterVapor: vapor[id] - condensed,
       nextCloudCover: cloud - rain,
-      rainfall: rain,
-      nextMoisture: cell.terrainKind === "water" ? 1 : ground + rain
+      rainfall: rain
     };
   });
 
-  const vegetationStaged = moistureStaged.map((cell) => {
-    const nextVegetation = updateVegetation(cell, moistureStaged, context);
-    return {
-      ...cell,
-      nextVegetation
-    };
-  });
-
-  return vegetationStaged.map((cell) => ({
-    ...cell,
-    fertility: updateFertility(cell, vegetationStaged, context),
-    waterVapor: cell.nextWaterVapor,
-    cloudCover: cell.nextCloudCover,
-    moisture: cell.nextMoisture,
-    vegetation: cell.nextVegetation
-  }));
+  water.routeSurfaceWater();
+  for (const cell of next) {
+    cell.waterVolume = water.waterVolume[cell.id];
+    cell.nextMoisture = water.moisture(cell.id);
+  }
+  for (const cell of next) cell.nextVegetation = updateVegetation(cell, next, context);
+  for (const cell of next) {
+    cell.fertility = updateFertility(cell, next, context);
+    cell.waterVapor = cell.nextWaterVapor;
+    cell.cloudCover = cell.nextCloudCover;
+    cell.moisture = cell.nextMoisture;
+    cell.vegetation = cell.nextVegetation;
+  }
+  return next;
 }

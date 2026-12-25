@@ -16,6 +16,7 @@ export interface Cell {
   cloudCover: number;
   nextCloudCover: number;
   rainfall: number;
+  waterVolume: number;
   moisture: number;
   nextMoisture: number;
   vegetation: number;
@@ -31,7 +32,6 @@ export interface SimulationRuleConfig {
   cloudEvaporationRate: number;
   rainThreshold: number;
   rainRate: number;
-  waterSourceStrength: number;
   moistureSpread: number;
   moistureDecay: number;
   moistureRetentionFromGeology: number;

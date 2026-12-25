@@ -1,4 +1,4 @@
-import { SEA_LEVEL } from "../sim/goldberg";
+import { initialWaterVolume, SEA_LEVEL } from "../sim/goldberg";
 import type { Cell } from "../types";
 
 interface PlanetEditorState {
@@ -15,21 +15,22 @@ export function setCellTerrainKind(
   const moisture = terrainKind === "water" ? 1 : 0;
   const vegetation = 0;
 
-  return cells.map((cell) => (
-    cell.id === cellId
-      ? {
-        ...cell,
-        terrainKind,
-        elevation: cell.terrainKind === terrainKind
-          ? cell.elevation
-          : SEA_LEVEL + (terrainKind === "water" ? -0.1 : 0.1),
-        moisture,
-        nextMoisture: moisture,
-        vegetation,
-        nextVegetation: vegetation
-      }
-      : cell
-  ));
+  return cells.map(cell => {
+    if (cell.id !== cellId) return cell;
+    const elevation = cell.terrainKind === terrainKind
+      ? cell.elevation
+      : SEA_LEVEL + (terrainKind === "water" ? -0.1 : 0.1);
+    return {
+      ...cell,
+      terrainKind,
+      elevation,
+      waterVolume: initialWaterVolume(cell.area, elevation, moisture),
+      moisture,
+      nextMoisture: moisture,
+      vegetation,
+      nextVegetation: vegetation
+    };
+  });
 }
 
 export function applyTerrainToCell(

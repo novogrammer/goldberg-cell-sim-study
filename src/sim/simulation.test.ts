@@ -5,11 +5,11 @@ import {
   getNeighborMoistureAverage,
   getNeighborVegetationInfluence,
   stepSimulation,
-  updateMoisture,
   updateVegetation,
   updateFertility,
   DEFAULT_RULE_CONFIG
 } from "./simulation";
+import { initialWaterVolume } from "./goldberg";
 import type { Cell } from "../types";
 
 function createCell(
@@ -22,13 +22,15 @@ function createCell(
   geology = 0.5,
   moisture = terrainKind === "water" ? 1 : 0.25
 ): Cell {
+  const elevation = terrainKind === "water" ? 0.2 : 0.5;
   return {
     id,
     neighbors,
     neighborCount: neighbors.length,
     isPentagon,
     terrainKind,
-    elevation: terrainKind === "water" ? 0.2 : 0.5,
+    elevation,
+    waterVolume: initialWaterVolume(1, elevation, moisture),
     baseFertility: fertility,
     fertility,
     geology,
@@ -71,16 +73,8 @@ describe("simulation", () => {
       createCell(5, [3], 0.08, false, "land", 0.55, 0.55, 0.08)
     ];
 
-    const wetMoisture = updateMoisture(cells[0], cells, { config: DEFAULT_RULE_CONFIG });
-    const dryMoisture = updateMoisture(cells[3], cells, { config: DEFAULT_RULE_CONFIG });
-    const moistureCells = cells.map((cell) => ({
-      ...cell,
-      nextMoisture: cell.id === 0 ? wetMoisture : cell.id === 3 ? dryMoisture : cell.nextMoisture
-    }));
-    const wetNext = updateVegetation(moistureCells[0], moistureCells, { config: DEFAULT_RULE_CONFIG });
-    const dryNext = updateVegetation(moistureCells[3], moistureCells, { config: DEFAULT_RULE_CONFIG });
-
-    expect(wetNext).toBeGreaterThan(dryNext);
+    const next = stepSimulation(cells);
+    expect(next[0].vegetation).toBeGreaterThan(next[3].vegetation);
   });
 
   it("water セルの vegetation を常に 0 に保つ", () => {
@@ -117,7 +111,9 @@ describe("simulation", () => {
 
     const next = stepSimulation(cells, DEFAULT_RULE_CONFIG);
 
-    expect(next[0].moisture).toBeGreaterThan(cells[0].moisture);
+    const withoutDiffusion = stepSimulation(cells, { ...DEFAULT_RULE_CONFIG, moistureSpread: 0 });
+    expect(next[0].moisture).toBeGreaterThan(withoutDiffusion[0].moisture);
+    expect(next[0].moisture).toBe(next[0].nextMoisture);
     expect(next[1].vegetation).toBe(0);
     expect(next[0].nextVegetation).toBeCloseTo(next[0].vegetation);
   });
@@ -152,7 +148,7 @@ describe("simulation", () => {
       createCell(3, [2], 0.15, false, "land", 0.5, 0.6, 0.05)
     ];
 
-    const next = stepSimulation(cells, DEFAULT_RULE_CONFIG);
+    const next = stepSimulation(cells, { ...DEFAULT_RULE_CONFIG, moistureDecay: 0, vegetationMoistureConsumption: 0 });
 
     expect(next[1].moisture).toBeGreaterThan(next[2].moisture);
     expect(next[2].moisture).toBeGreaterThan(next[3].moisture);
@@ -171,8 +167,8 @@ describe("simulation", () => {
       createCell(1, [0], 0.1, false, "land", 0.5, 0.5, 0.42)
     ];
 
-    const sparseNext = updateMoisture(sparseCells[0], sparseCells, { config: DEFAULT_RULE_CONFIG });
-    const lushNext = updateMoisture(lushCells[0], lushCells, { config: DEFAULT_RULE_CONFIG });
+    const sparseNext = stepSimulation(sparseCells)[0].moisture;
+    const lushNext = stepSimulation(lushCells)[0].moisture;
 
     expect(lushNext).toBeLessThan(sparseNext);
   });

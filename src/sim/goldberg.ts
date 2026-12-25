@@ -1,3 +1,4 @@
+import { SOIL_RETENTION } from "./surfaceWater";
 import { ImprovedNoise } from "three/addons/math/ImprovedNoise.js";
 import { Vector3 } from "three/webgpu";
 
@@ -285,6 +286,7 @@ function createGoldbergTopology(frequency = DEFAULT_GOLDBERG_FREQUENCY): Goldber
       rainfall: 0,
       waterVapor: 0,
       nextWaterVapor: 0,
+      waterVolume: 0,
       moisture: 0,
       nextMoisture: 0,
       vegetation: 0,
@@ -368,6 +370,10 @@ function normalizedNoise(seed: number): number {
 }
 
 export const SEA_LEVEL = 0.3;
+
+export function initialWaterVolume(area: number, elevation: number, moisture: number) {
+  return area * (SOIL_RETENTION * moisture + Math.max(0, SEA_LEVEL - elevation));
+}
 export const SUN_POSITION = [-4, 5, 4.5] as const;
 
 // 球面上の広い起伏と小さな起伏を重ね、セル ID や経度の継ぎ目に依存させない。
@@ -450,6 +456,7 @@ function createInitialPlanetEnvironment(
       ? 0
       : clamp01(Math.max(0, moisture - 0.18) * 0.72 + fertility * 0.12 + geology * 0.06);
 
+    const wind = windGeometry(cell, cells, geometry.faces, corners);
     return {
       ...cell,
       terrainKind,
@@ -458,7 +465,8 @@ function createInitialPlanetEnvironment(
       baseFertility: fertility,
       fertility,
       geology,
-      ...windGeometry(cell, cells, geometry.faces, corners),
+      ...wind,
+      waterVolume: initialWaterVolume(wind.area, elevation, moisture),
       cloudCover,
       nextCloudCover: cloudCover,
       waterVapor,
@@ -516,6 +524,7 @@ export function randomizeCellState(cells: Cell[], seed = 0.5): Cell[] {
     if (cell.terrainKind === "water") {
       return {
         ...cell,
+        waterVolume: initialWaterVolume(cell.area, cell.elevation, 1),
         moisture: 1,
         nextMoisture: 1,
         vegetation: 0,
@@ -524,10 +533,12 @@ export function randomizeCellState(cells: Cell[], seed = 0.5): Cell[] {
     }
     const phase = Math.sin((cell.id + 1) * 12.9898 + seed * 78.233) * 43758.5453;
     const vegetation = clamp01(phase - Math.floor(phase));
+    const moisture = clamp01(0.1 + vegetation * 0.35 + cell.geology * 0.08);
     return {
       ...cell,
-      moisture: clamp01(0.1 + vegetation * 0.35 + cell.geology * 0.08),
-      nextMoisture: clamp01(0.1 + vegetation * 0.35 + cell.geology * 0.08),
+      waterVolume: initialWaterVolume(cell.area, cell.elevation, moisture),
+      moisture,
+      nextMoisture: moisture,
       vegetation,
       nextVegetation: vegetation
     };

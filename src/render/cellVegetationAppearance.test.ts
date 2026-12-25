@@ -39,6 +39,7 @@ function createCell(overrides: Partial<Cell> = {}): Cell {
     waterVapor: 0,
     nextWaterVapor: 0,
     moisture: 0.5,
+    waterVolume: 0.005,
     nextMoisture: 0.5,
     vegetation: 0,
     nextVegetation: 0,

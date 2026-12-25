@@ -23,6 +23,7 @@ function createCell(overrides: Partial<Cell>): Cell {
     waterVapor: 0,
     nextWaterVapor: 0,
     moisture: 0.5,
+    waterVolume: 0.005,
     nextMoisture: 0.5,
     vegetation: 0.5,
     nextVegetation: 0.5,
@@ -41,6 +42,7 @@ describe("planetEditor", () => {
     const peak = [createCell({ elevation: 0.9 })];
     expect(setCellTerrainKind(peak, 0, "land")[0].elevation).toBe(0.9);
     const lake = setCellTerrainKind(peak, 0, "water");
+    expect(lake[0].waterVolume).toBeCloseTo(0.11, 12);
     expect(lake[0].elevation).toBeLessThan(0.3);
     expect(setCellTerrainKind(lake, 0, "land")[0].elevation).toBeGreaterThan(0.3);
   });
@@ -65,6 +67,7 @@ describe("planetEditor", () => {
 
     const nextCells = setCellTerrainKind(cells, 0, "land");
     expect(nextCells[0].terrainKind).toBe("land");
+    expect(nextCells[0].waterVolume).toBe(0);
     expect(nextCells[0].moisture).toBe(0);
     expect(nextCells[0].vegetation).toBe(0);
   });
