@@ -1,3 +1,4 @@
+import { limitVegetation, soilFertility } from "./nutrients";
 import { SOIL_RETENTION } from "./surfaceWater";
 import { ImprovedNoise } from "three/addons/math/ImprovedNoise.js";
 import { Vector3 } from "three/webgpu";
@@ -457,16 +458,18 @@ function createInitialPlanetEnvironment(
     const geology = clamp01(
       0.5 + center.y * 0.18 + Math.sin(noiseSeed * 1.9) * 0.24 + normalizedNoise(noiseSeed) * 0.1
     );
-    const fertility = clamp01(
+    const vegetationNoise = clamp01(
       0.46 + center.x * 0.12 - center.z * 0.08 + Math.cos(noiseSeed * 1.4) * 0.21
     );
     const waterVapor = Math.max(terrainKind === "water" ? 0.55 : 0.15, 0.75 * cloudCover);
     const moisture = terrainKind === "water"
       ? 1
       : clamp01(0.08 + Math.max(0, SEA_LEVEL + 0.26 - elevation) * 1.6 + geology * 0.08);
-    const vegetation = terrainKind === "water"
+    const initialVegetation = terrainKind === "water"
       ? 0
-      : clamp01(Math.max(0, moisture - 0.18) * 0.72 + fertility * 0.12 + geology * 0.06);
+      : clamp01(Math.max(0, moisture - 0.18) * 0.72 + vegetationNoise * 0.12 + geology * 0.06);
+    const vegetation = limitVegetation(geology, initialVegetation);
+    const fertility = soilFertility(geology, vegetation);
 
     const wind = windGeometry(cell, cells, geometry.faces, corners);
     return {
@@ -533,21 +536,17 @@ export function createGoldbergMesh(frequency = DEFAULT_GOLDBERG_FREQUENCY): Gold
 
 export function randomizeCellState(cells: Cell[], seed = 0.5): Cell[] {
   return cells.map((cell) => {
-    if (cell.terrainKind === "water") {
-      return {
-        ...cell,
-        waterVolume: initialWaterVolume(cell.area, cell.elevation, 1),
-        moisture: 1,
-        nextMoisture: 1,
-        vegetation: 0,
-        nextVegetation: 0
-      };
-    }
+    const water = cell.terrainKind === "water";
     const phase = Math.sin((cell.id + 1) * 12.9898 + seed * 78.233) * 43758.5453;
-    const vegetation = clamp01(phase - Math.floor(phase));
-    const moisture = clamp01(0.1 + vegetation * 0.35 + cell.geology * 0.08);
+    const sample = water ? 0 : phase - Math.floor(phase);
+    // 初期水量は栄養量による植生の制限に左右されない。
+    const moisture = water ? 1 : clamp01(0.1 + sample * 0.35 + cell.geology * 0.08);
+    const vegetation = limitVegetation(cell.geology, sample);
+    const fertility = soilFertility(cell.geology, vegetation);
     return {
       ...cell,
+      baseFertility: fertility,
+      fertility,
       waterVolume: initialWaterVolume(cell.area, cell.elevation, moisture),
       moisture,
       nextMoisture: moisture,

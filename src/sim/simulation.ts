@@ -1,3 +1,4 @@
+import { limitVegetation, soilFertility } from "./nutrients";
 import { STEPS_PER_ROTATION } from "./simulationClock";
 import { SEA_LEVEL, updateSunlight } from "./goldberg";
 import { SOIL_RETENTION, SurfaceWater } from "./surfaceWater";
@@ -25,10 +26,6 @@ export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
   fertilityInfluence: 0.2,
   geologyMoistureSupport: 0.16,
   soilGrowthSupport: 0.18,
-  fertilityRecoveryFromVegetation: 0.009,
-  fertilityErosionFromDryness: 0.008,
-  fertilityLeachingFromWetness: 0.03,
-  fertilityBaseRecovery: 0.0015,
   dailyBaselineMortality: 0.06,
   dailyWaterStressMortality: 0.06
 };
@@ -132,28 +129,8 @@ export function updateVegetation(
   const stress = 1 - moistureSuitability + drought + submergence;
   const mortality = (dailyBaselineMortality + dailyWaterStressMortality * stress) * vegetation;
 
-  return clamp01(vegetation + (growth - mortality) / STEPS_PER_ROTATION);
-}
-
-export function updateFertility(
-  cell: Cell,
-  nextCells: Cell[],
-  context: SimulationStepContext
-): number {
-  const {
-    fertilityRecoveryFromVegetation,
-    fertilityErosionFromDryness,
-    fertilityLeachingFromWetness,
-    fertilityBaseRecovery
-  } = context.config;
-  const moisture = nextCells[cell.id].nextMoisture;
-  const vegetation = nextCells[cell.id].nextVegetation;
-  const recovery = vegetation * (1 - cell.fertility) * fertilityRecoveryFromVegetation;
-  const erosion = (1 - vegetation) * (1 - moisture) * fertilityErosionFromDryness;
-  const leaching = Math.max(0, moisture - 0.8) * fertilityLeachingFromWetness;
-  const baseRecovery = (cell.baseFertility - cell.fertility) * fertilityBaseRecovery;
-
-  return clamp01(cell.fertility + recovery - erosion - leaching + baseRecovery);
+  const nextVegetation = clamp01(vegetation + (growth - mortality) / STEPS_PER_ROTATION);
+  return limitVegetation(cell.geology, nextVegetation);
 }
 
 function advect(cells: Cell[], field: Float64Array, windSpeed: number) {
@@ -227,7 +204,7 @@ export function stepSimulation(
   }
   for (const cell of next) cell.nextVegetation = updateVegetation(cell, next, context);
   for (const cell of next) {
-    cell.fertility = updateFertility(cell, next, context);
+    cell.fertility = soilFertility(cell.geology, cell.nextVegetation);
     cell.waterVapor = cell.nextWaterVapor;
     cell.cloudCover = cell.nextCloudCover;
     cell.moisture = cell.nextMoisture;

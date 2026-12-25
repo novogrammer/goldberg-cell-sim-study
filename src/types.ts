@@ -45,10 +45,6 @@ export interface SimulationRuleConfig {
   fertilityInfluence: number;
   geologyMoistureSupport: number;
   soilGrowthSupport: number;
-  fertilityRecoveryFromVegetation: number;
-  fertilityErosionFromDryness: number;
-  fertilityLeachingFromWetness: number;
-  fertilityBaseRecovery: number;
   dailyBaselineMortality: number;
   dailyWaterStressMortality: number;
 }

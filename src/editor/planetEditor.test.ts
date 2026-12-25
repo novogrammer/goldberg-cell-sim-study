@@ -32,6 +32,14 @@ function createCell(overrides: Partial<Cell>): Cell {
 }
 
 describe("planetEditor", () => {
+  it.each(["land", "water"] as const)("同じ地形を含め %s に塗ると全栄養を土壌へ戻す", kind => {
+    const cell = createCell({ fertility: 0.25, baseFertility: 0.3 });
+    const painted = setCellTerrainKind([cell], 0, kind)[0];
+    expect(painted.fertility).toBe(cell.geology);
+    expect(painted.baseFertility).toBe(cell.baseFertility);
+    expect(setCellTerrainKind([painted], 0, kind)[0].fertility).toBe(cell.geology);
+  });
+
   it("地形を塗り替えても雲量を維持する", () => {
     const lake = setCellTerrainKind([createCell({ cloudCover: 0.7 })], 0, "water");
     expect(lake[0].cloudCover).toBe(0.7);

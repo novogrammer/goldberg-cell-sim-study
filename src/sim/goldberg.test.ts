@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Vector3 } from "three/webgpu";
 
-import { createGoldbergMesh, SUN_POSITION } from "./goldberg";
+import { createGoldbergMesh, randomizeCellState, SUN_POSITION } from "./goldberg";
 
 describe("createGoldbergMesh", () => {
   const mesh = createGoldbergMesh();
@@ -56,6 +56,20 @@ describe("createGoldbergMesh", () => {
     const landCells = mesh.cells.filter((cell) => cell.terrainKind === "land");
     expect(waterCells.length).toBeGreaterThan(0);
     expect(landCells.length).toBeGreaterThan(0);
+  });
+
+  it("生成時と Randomize で地質に応じて植生を制限し、残りを初期肥沃度にする", () => {
+    const { cells } = createGoldbergMesh(10);
+    const randomized = randomizeCellState(cells);
+    for (const cell of [...cells, ...randomized]) {
+      expect(cell.fertility).toBeGreaterThanOrEqual(0);
+      expect(cell.fertility + 0.5 * cell.vegetation).toBeCloseTo(cell.geology, 14);
+      expect(cell.baseFertility).toBe(cell.fertility);
+      expect(cell.nextVegetation).toBe(cell.vegetation);
+    }
+    const capped = randomized.filter(c => c.terrainKind === "land" && c.fertility === 0);
+    expect(capped.length).toBeGreaterThan(0);
+    expect(capped.every(c => c.moisture > 0.1 + c.vegetation * 0.35 + c.geology * 0.08)).toBe(true);
   });
 
   it("全セルの fertility と geology を初期化する", () => {

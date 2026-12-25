@@ -6,7 +6,6 @@ import {
   getNeighborVegetationInfluence,
   stepSimulation,
   updateVegetation,
-  updateFertility,
   DEFAULT_RULE_CONFIG
 } from "./simulation";
 import { initialWaterVolume } from "./goldberg";
@@ -78,9 +77,9 @@ describe("simulation", () => {
   });
 
   it("適湿の裸地は近傍からの種子供給でのみ植生が戻る", () => {
-    const bare = createCell(0, [1], 0, false, "land", 0, 0, 0.45);
+    const bare = createCell(0, [1], 0, false, "land", 0.5, 0.5, 0.38);
     const after = (neighbor: number) => updateVegetation(
-      bare, [bare, createCell(1, [0], neighbor)], { config: DEFAULT_RULE_CONFIG }
+      bare, [bare, createCell(1, [0], neighbor)], { config: { ...DEFAULT_RULE_CONFIG, soilGrowthSupport: 0 } }
     );
     expect(after(0)).toBe(0);
     expect(after(0.8)).toBeCloseTo(0.6 * 0.05 * 0.8 / 360, 12);
@@ -88,8 +87,9 @@ describe("simulation", () => {
 
   it("適湿で土壌補助と種子供給がない場合は植生量 0.9 で成長と枯死が釣り合う", () => {
     const after = (vegetation: number) => {
-      const cell = createCell(0, [], vegetation, false, "land", 0, 0, 0.45);
-      return updateVegetation(cell, [cell], { config: DEFAULT_RULE_CONFIG });
+      const fertility = 0.5 - 0.5 * vegetation;
+      const cell = createCell(0, [], vegetation, false, "land", fertility, 0.5, 0.45 - fertility * 0.14);
+      return updateVegetation(cell, [cell], { config: { ...DEFAULT_RULE_CONFIG, soilGrowthSupport: 0 } });
     };
     expect(after(0.5)).toBeCloseTo(0.5 + (0.6 * 0.5 * 0.5 - 0.06 * 0.5) / 360, 12);
     expect(after(0.9)).toBeCloseTo(0.9, 12);
@@ -293,46 +293,37 @@ describe("simulation", () => {
     expect(richNext).toBeGreaterThan(sparseNext);
   });
 
-  it("vegetation があるセルは fertility を少し回復する", () => {
-    const cell = createCell(0, [1], 0.8, false, "land", 0.3, 0.5, 0.55);
-    const staged = [
-      { ...cell, nextMoisture: 0.55, nextVegetation: 0.82 },
-      { ...createCell(1, [0], 0.1, false, "land", 0.3, 0.5, 0.55), nextMoisture: 0.55, nextVegetation: 0.1 }
+  it("成長した分だけ土壌の栄養を消費し、枯死した分は全量戻す", () => {
+    const cells = [
+      createCell(0, [], 0.4, false, "land", 0.3, 0.5, 0.41),
+      createCell(1, [], 0.4, false, "land", 0.3, 0.5, 0)
     ];
-
-    const next = updateFertility(staged[0], staged, { config: DEFAULT_RULE_CONFIG });
-
-    expect(next).toBeGreaterThan(cell.fertility);
+    const next = stepSimulation(cells);
+    expect(next[0].vegetation).toBeGreaterThan(0.4);
+    expect(next[1].vegetation).toBeLessThan(0.4);
+    for (const cell of next) {
+      expect(cell.fertility).toBeCloseTo(0.3 - 0.5 * (cell.vegetation - 0.4), 14);
+      expect(cell.baseFertility).toBe(0.3);
+    }
   });
 
-  it("乾燥した裸地は fertility を少し失う", () => {
-    const cell = createCell(0, [1], 0.02, false, "land", 0.6, 0.5, 0.04);
-    const staged = [
-      { ...cell, nextMoisture: 0.04, nextVegetation: 0.01 },
-      { ...createCell(1, [0], 0.01, false, "land", 0.6, 0.5, 0.04), nextMoisture: 0.04, nextVegetation: 0.01 }
+  it("近傍に植生があっても自セルの栄養量が成長の上限になる", () => {
+    const cells = [
+      createCell(0, [1], 0.6, false, "land", 0, 0.3, 0.45),
+      createCell(1, [0, 2], 0.8, false, "land", 0.1, 0.5, 0.45),
+      createCell(2, [1], 0, false, "land", 0, 0, 0.45)
     ];
-
-    const next = updateFertility(staged[0], staged, { config: DEFAULT_RULE_CONFIG });
-
-    expect(next).toBeLessThan(cell.fertility);
-  });
-
-  it("過湿なセルは fertility をより強く失う", () => {
-    const cell = createCell(0, [1], 0.2, false, "land", 0.6, 0.5, 0.96);
-    const staged = [
-      { ...cell, nextMoisture: 0.96, nextVegetation: 0.18 },
-      { ...createCell(1, [0], 0.15, false, "land", 0.6, 0.5, 0.96), nextMoisture: 0.96, nextVegetation: 0.15 }
-    ];
-
-    const next = updateFertility(staged[0], staged, { config: DEFAULT_RULE_CONFIG });
-
-    expect(next).toBeLessThan(cell.fertility);
+    const next = stepSimulation(cells);
+    expect(next[0].vegetation).toBe(0.6);
+    expect(next[2].vegetation).toBe(0);
+    expect(next[0].fertility).toBe(0);
+    expect(next[2].fertility).toBe(0);
   });
 
   it("地形区分を反転しても植生・肥沃度・水収支は変わらない", () => {
     const cells = [
-      createCell(0, [1], 0.4, false, "land", 0.5, 0.5, 0.38),
-      createCell(1, [0], 0.6, false, "water")
+      createCell(0, [1], 0.4, false, "land", 0.3, 0.5, 0.38),
+      createCell(1, [0], 0.6, false, "water", 0.2)
     ];
     const flipped: Cell[] = cells.map(cell => ({
       ...cell, terrainKind: cell.terrainKind === "land" ? "water" : "land"
@@ -343,7 +334,7 @@ describe("simulation", () => {
       expect(other[cell.id]).toEqual({ ...cell, terrainKind: flipped[cell.id].terrainKind });
     }
     expect(other[0].vegetation).toBeGreaterThan(cells[0].vegetation);
-    expect(next[1].fertility).toBeLessThan(cells[1].fertility);
+    expect(next[1].fertility).toBeGreaterThan(cells[1].fertility);
   });
 
   it("飽和した土壌では衰退し、水深が大きいほど速く減る", () => {

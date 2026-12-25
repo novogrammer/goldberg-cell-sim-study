@@ -27,6 +27,7 @@ export function setCellTerrainKind(
       waterVolume: initialWaterVolume(cell.area, elevation, moisture),
       moisture,
       nextMoisture: moisture,
+      fertility: cell.geology,
       vegetation,
       nextVegetation: vegetation
     };
