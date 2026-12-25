@@ -1,3 +1,4 @@
+import { STEPS_PER_ROTATION } from "./simulationClock";
 import { SEA_LEVEL, updateSunlight } from "./goldberg";
 import { SOIL_RETENTION, SurfaceWater } from "./surfaceWater";
 import type { Cell, CellFaceGeometry, SimulationRuleConfig, SimulationStepContext } from "../types";
@@ -16,11 +17,11 @@ export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
   moistureDecay: 0.1,
   moistureRetentionFromGeology: 0.12,
   vegetationMoistureConsumption: 0.12,
-  vegetationGrowthFromMoisture: 0.26,
+  dailyVegetationGrowth: 0.6,
   idealMoistureForGrowth: 0.45,
   moistureGrowthTolerance: 0.32,
   fertilityThresholdRelief: 0.14,
-  neighborVegetationInfluence: 0.5,
+  neighborSeedSupply: 0.05,
   fertilityInfluence: 0.2,
   geologyMoistureSupport: 0.16,
   soilGrowthSupport: 0.18,
@@ -28,10 +29,8 @@ export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
   fertilityErosionFromDryness: 0.008,
   fertilityLeachingFromWetness: 0.03,
   fertilityBaseRecovery: 0.0015,
-  baselineVegetationDecay: 0.05,
-  waterStressDecay: 0.08,
-  growthCap: 0.22,
-  selfLimitingFactor: 0.9
+  dailyBaselineMortality: 0.06,
+  dailyWaterStressMortality: 0.06
 };
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
@@ -94,18 +93,16 @@ export function updateVegetation(
   context: SimulationStepContext
 ): number {
   const {
-    vegetationGrowthFromMoisture,
+    dailyVegetationGrowth,
     idealMoistureForGrowth,
     moistureGrowthTolerance,
     fertilityThresholdRelief,
-    neighborVegetationInfluence,
+    neighborSeedSupply,
     fertilityInfluence,
     geologyMoistureSupport,
     soilGrowthSupport,
-    baselineVegetationDecay,
-    waterStressDecay,
-    growthCap,
-    selfLimitingFactor
+    dailyBaselineMortality,
+    dailyWaterStressMortality
   } = context.config;
   const { nextMoisture: moisture, waterVolume } = nextMoistureCells[cell.id];
   const neighboringVegetation = getNeighborVegetationInfluence(cell, nextMoistureCells);
@@ -122,32 +119,20 @@ export function updateVegetation(
     (cell.fertility * fertilityInfluence + cell.geology * geologyMoistureSupport) *
     soilGrowthSupport *
     soilMoistureAccess;
-  const moistureDrivenGrowth =
-    moistureSuitability *
-    (vegetationGrowthFromMoisture + neighboringVegetation * neighborVegetationInfluence);
-  const growthPotential = clamp01(
-    moistureDrivenGrowth +
-    moistureSuitability * soilSupport
-  );
-  const selfLimiting = Math.max(0, 1 - cell.vegetation * selfLimitingFactor);
-  const growthDelta = growthPotential * growthCap * selfLimiting;
+  // 従来の基本成長係数に対する土壌補助の比率を維持する。
+  const soilFactor = 1 + soilSupport / 0.26;
+  const vegetation = cell.vegetation;
+  const seeds = neighborSeedSupply * neighboringVegetation;
+  const growth = dailyVegetationGrowth * moistureSuitability * soilFactor *
+    (vegetation + seeds) * (1 - vegetation);
   const drought = clamp01(1 - moisture / Math.max(0.001, effectiveIdealMoisture));
   // 水深 / (水深 + 保水容量の深さ) は、全水量に占める地表水の割合に等しい。
   const capacity = cell.area * SOIL_RETENTION;
   const submergence = waterVolume > capacity ? 1 - capacity / waterVolume : 0;
-  const decayDelta =
-    baselineVegetationDecay *
-    (1 - moistureSuitability) *
-    (1 - cell.fertility * 0.4) *
-    (1 - neighboringVegetation * 0.35) *
-    cell.vegetation;
-  const activated =
-    cell.vegetation +
-    growthDelta -
-    decayDelta -
-    (drought + submergence) * waterStressDecay * cell.vegetation;
+  const stress = 1 - moistureSuitability + drought + submergence;
+  const mortality = (dailyBaselineMortality + dailyWaterStressMortality * stress) * vegetation;
 
-  return clamp01(activated);
+  return clamp01(vegetation + (growth - mortality) / STEPS_PER_ROTATION);
 }
 
 export function updateFertility(

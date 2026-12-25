@@ -37,11 +37,11 @@ export interface SimulationRuleConfig {
   moistureDecay: number;
   moistureRetentionFromGeology: number;
   vegetationMoistureConsumption: number;
-  vegetationGrowthFromMoisture: number;
+  dailyVegetationGrowth: number;
   idealMoistureForGrowth: number;
   moistureGrowthTolerance: number;
   fertilityThresholdRelief: number;
-  neighborVegetationInfluence: number;
+  neighborSeedSupply: number;
   fertilityInfluence: number;
   geologyMoistureSupport: number;
   soilGrowthSupport: number;
@@ -49,10 +49,8 @@ export interface SimulationRuleConfig {
   fertilityErosionFromDryness: number;
   fertilityLeachingFromWetness: number;
   fertilityBaseRecovery: number;
-  baselineVegetationDecay: number;
-  waterStressDecay: number;
-  growthCap: number;
-  selfLimitingFactor: number;
+  dailyBaselineMortality: number;
+  dailyWaterStressMortality: number;
 }
 
 export interface SimulationStepContext {

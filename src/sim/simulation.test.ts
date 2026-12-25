@@ -77,6 +77,25 @@ describe("simulation", () => {
     expect(next[0].vegetation).toBeGreaterThan(next[3].vegetation);
   });
 
+  it("適湿の裸地は近傍からの種子供給でのみ植生が戻る", () => {
+    const bare = createCell(0, [1], 0, false, "land", 0, 0, 0.45);
+    const after = (neighbor: number) => updateVegetation(
+      bare, [bare, createCell(1, [0], neighbor)], { config: DEFAULT_RULE_CONFIG }
+    );
+    expect(after(0)).toBe(0);
+    expect(after(0.8)).toBeCloseTo(0.6 * 0.05 * 0.8 / 360, 12);
+  });
+
+  it("適湿で土壌補助と種子供給がない場合は植生量 0.9 で成長と枯死が釣り合う", () => {
+    const after = (vegetation: number) => {
+      const cell = createCell(0, [], vegetation, false, "land", 0, 0, 0.45);
+      return updateVegetation(cell, [cell], { config: DEFAULT_RULE_CONFIG });
+    };
+    expect(after(0.5)).toBeCloseTo(0.5 + (0.6 * 0.5 * 0.5 - 0.06 * 0.5) / 360, 12);
+    expect(after(0.9)).toBeCloseTo(0.9, 12);
+    expect(after(1)).toBeCloseTo(1 - 0.06 / 360, 12);
+  });
+
   it("水没中は近傍に植生があっても新たに成長しない", () => {
     const next = updateVegetation(
       createCell(0, [1, 2, 3, 4, 5], 0, true, "water"),
@@ -185,15 +204,19 @@ describe("simulation", () => {
     expect(next[0].vegetation).toBeLessThan(cells[0].vegetation);
   });
 
-  it("乾燥ステップを繰り返すと疎な land を 0 近くに保つ", () => {
+  it("乾燥が続くと植生は一日では消えず、十日かけて衰退する", () => {
     let cells = [
       createCell(0, [1, 2], 0.28, false, "land", 0.15, 0.15, 0.01),
       createCell(1, [0], 0.01, false, "land", 0.15, 0.15, 0.01),
       createCell(2, [0], 0.01, false, "land", 0.15, 0.15, 0.01)
     ];
 
-    for (let index = 0; index < 24; index += 1) {
+    for (let index = 0; index < 10 * 360; index += 1) {
       cells = stepSimulation(cells, DEFAULT_RULE_CONFIG);
+      if (index === 359) {
+        expect(cells[0].vegetation).toBeGreaterThan(0.2);
+        expect(cells[0].vegetation).toBeLessThan(0.28);
+      }
     }
 
     expect(cells[0].vegetation).toBeLessThan(0.05);
