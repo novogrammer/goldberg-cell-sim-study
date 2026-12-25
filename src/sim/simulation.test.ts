@@ -77,7 +77,7 @@ describe("simulation", () => {
     expect(next[0].vegetation).toBeGreaterThan(next[3].vegetation);
   });
 
-  it("water セルの vegetation を常に 0 に保つ", () => {
+  it("水没中は近傍に植生があっても新たに成長しない", () => {
     const next = updateVegetation(
       createCell(0, [1, 2, 3, 4, 5], 0, true, "water"),
       [
@@ -306,18 +306,32 @@ describe("simulation", () => {
     expect(next).toBeLessThan(cell.fertility);
   });
 
-  it("周囲が water の land は fertility を失う", () => {
-    const cell = createCell(0, [1, 2, 3, 4], 0.14, false, "land", 0.6, 0.5, 0.72);
-    const staged = [
-      { ...cell, nextMoisture: 0.72, nextVegetation: 0.12 },
-      { ...createCell(1, [0], 0, false, "water"), nextMoisture: 1, nextVegetation: 0 },
-      { ...createCell(2, [0], 0, false, "water"), nextMoisture: 1, nextVegetation: 0 },
-      { ...createCell(3, [0], 0, false, "water"), nextMoisture: 1, nextVegetation: 0 },
-      { ...createCell(4, [0], 0, false, "water"), nextMoisture: 1, nextVegetation: 0 }
+  it("地形区分を反転しても植生・肥沃度・水収支は変わらない", () => {
+    const cells = [
+      createCell(0, [1], 0.4, false, "land", 0.5, 0.5, 0.38),
+      createCell(1, [0], 0.6, false, "water")
     ];
+    const flipped: Cell[] = cells.map(cell => ({
+      ...cell, terrainKind: cell.terrainKind === "land" ? "water" : "land"
+    }));
+    const next = stepSimulation(cells);
+    const other = stepSimulation(flipped);
+    for (const cell of next) {
+      expect(other[cell.id]).toEqual({ ...cell, terrainKind: flipped[cell.id].terrainKind });
+    }
+    expect(other[0].vegetation).toBeGreaterThan(cells[0].vegetation);
+    expect(next[1].fertility).toBeLessThan(cells[1].fertility);
+  });
 
-    const next = updateFertility(staged[0], staged, { config: DEFAULT_RULE_CONFIG });
-
-    expect(next).toBeLessThan(cell.fertility);
+  it("飽和した土壌では衰退し、水深が大きいほど速く減る", () => {
+    const cell = createCell(0, [], 0.8, false, "land", 1, 1, 1);
+    const after = (depth: number) => {
+      const flooded = { ...cell, waterVolume: cell.waterVolume + depth * cell.area };
+      return updateVegetation(flooded, [flooded], { config: DEFAULT_RULE_CONFIG });
+    };
+    expect(after(0)).toBeLessThan(cell.vegetation);
+    expect(after(0.001)).toBeLessThan(after(0));
+    expect(after(0.1)).toBeLessThan(after(0.001));
+    expect(after(0.1)).toBeGreaterThan(0);
   });
 });

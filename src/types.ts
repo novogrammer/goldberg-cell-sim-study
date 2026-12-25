@@ -28,6 +28,7 @@ export interface SimulationRuleConfig {
   vaporSaturation: number;
   altitudeSaturationDrop: number;
   nightEvaporationRatio: number;
+  nightTranspirationRatio: number;
   condensationRate: number;
   cloudEvaporationRate: number;
   rainThreshold: number;
@@ -47,10 +48,9 @@ export interface SimulationRuleConfig {
   fertilityRecoveryFromVegetation: number;
   fertilityErosionFromDryness: number;
   fertilityLeachingFromWetness: number;
-  fertilityWaterloggingFromAdjacency: number;
   fertilityBaseRecovery: number;
   baselineVegetationDecay: number;
-  dryVegetationDecay: number;
+  waterStressDecay: number;
   growthCap: number;
   selfLimitingFactor: number;
 }

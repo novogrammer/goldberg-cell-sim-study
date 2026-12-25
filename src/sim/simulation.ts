@@ -1,5 +1,5 @@
 import { SEA_LEVEL, updateSunlight } from "./goldberg";
-import { SurfaceWater } from "./surfaceWater";
+import { SOIL_RETENTION, SurfaceWater } from "./surfaceWater";
 import type { Cell, CellFaceGeometry, SimulationRuleConfig, SimulationStepContext } from "../types";
 
 export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
@@ -7,6 +7,7 @@ export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
   vaporSaturation: 0.8,
   altitudeSaturationDrop: 0.18,
   nightEvaporationRatio: 0.2,
+  nightTranspirationRatio: 0.1,
   condensationRate: 0.25,
   cloudEvaporationRate: 0.02,
   rainThreshold: 0.025,
@@ -14,7 +15,7 @@ export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
   moistureSpread: 0.028,
   moistureDecay: 0.1,
   moistureRetentionFromGeology: 0.12,
-  vegetationMoistureConsumption: 0.09,
+  vegetationMoistureConsumption: 0.12,
   vegetationGrowthFromMoisture: 0.26,
   idealMoistureForGrowth: 0.45,
   moistureGrowthTolerance: 0.32,
@@ -26,10 +27,9 @@ export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
   fertilityRecoveryFromVegetation: 0.009,
   fertilityErosionFromDryness: 0.008,
   fertilityLeachingFromWetness: 0.03,
-  fertilityWaterloggingFromAdjacency: 0.012,
   fertilityBaseRecovery: 0.0015,
   baselineVegetationDecay: 0.05,
-  dryVegetationDecay: 0.08,
+  waterStressDecay: 0.08,
   growthCap: 0.22,
   selfLimitingFactor: 0.9
 };
@@ -68,6 +68,7 @@ export function getNeighborVegetationInfluence(cell: Cell, cells: Cell[]): numbe
 
 // 水蒸気量・雲量 1 に相当する水深。
 const ATMOSPHERE_DEPTH_UNIT = 0.01;
+const FULL_UPTAKE_MOISTURE = 0.45;
 
 function evapotranspire(cell: Cell, water: SurfaceWater, config: SimulationRuleConfig) {
   const { id, area, waterVapor } = cell;
@@ -77,7 +78,10 @@ function evapotranspire(cell: Cell, water: SurfaceWater, config: SimulationRuleC
     : Math.max(0.12, 1 - cell.geology * config.moistureRetentionFromGeology);
   const sunlightFactor = config.nightEvaporationRatio + (1 - config.nightEvaporationRatio) * cell.sunlight;
   const evaporation = moisture * config.moistureDecay * retention * sunlightFactor * (1 - waterVapor) * (1 - cell.cloudCover);
-  const transpiration = cell.vegetation * config.vegetationMoistureConsumption * moisture;
+  // 吸水量は適湿の基準で頭打ちになる。生育適性や肥沃度には連動させない。
+  const availability = clamp01(moisture / FULL_UPTAKE_MOISTURE);
+  const transpirationLight = config.nightTranspirationRatio + (1 - config.nightTranspirationRatio) * cell.sunlight;
+  const transpiration = cell.vegetation * config.vegetationMoistureConsumption * availability * transpirationLight;
   const unit = area * ATMOSPHERE_DEPTH_UNIT;
   const volume = Math.min(water.waterVolume[id], unit * Math.min(evaporation + transpiration, 1 - waterVapor));
   water.waterVolume[id] -= volume;
@@ -89,10 +93,6 @@ export function updateVegetation(
   nextMoistureCells: Cell[],
   context: SimulationStepContext
 ): number {
-  if (cell.terrainKind === "water") {
-    return 0;
-  }
-
   const {
     vegetationGrowthFromMoisture,
     idealMoistureForGrowth,
@@ -103,16 +103,18 @@ export function updateVegetation(
     geologyMoistureSupport,
     soilGrowthSupport,
     baselineVegetationDecay,
-    dryVegetationDecay,
+    waterStressDecay,
     growthCap,
     selfLimitingFactor
   } = context.config;
-  const moisture = nextMoistureCells[cell.id].nextMoisture;
+  const { nextMoisture: moisture, waterVolume } = nextMoistureCells[cell.id];
   const neighboringVegetation = getNeighborVegetationInfluence(cell, nextMoistureCells);
   const effectiveIdealMoisture = clamp01(
     idealMoistureForGrowth - cell.fertility * fertilityThresholdRelief
   );
-  const effectiveTolerance = Math.max(0.001, moistureGrowthTolerance);
+  // 完全な乾燥・飽和では土壌の成長補助も止まる。
+  const span = moisture < effectiveIdealMoisture ? effectiveIdealMoisture : 1 - effectiveIdealMoisture;
+  const effectiveTolerance = Math.max(0.001, Math.min(span, moistureGrowthTolerance));
   const normalizedDistance = (moisture - effectiveIdealMoisture) / effectiveTolerance;
   const moistureSuitability = clamp01(1 - normalizedDistance * normalizedDistance);
   const soilMoistureAccess = clamp01(moisture + cell.geology * 0.2);
@@ -125,14 +127,17 @@ export function updateVegetation(
     (vegetationGrowthFromMoisture + neighboringVegetation * neighborVegetationInfluence);
   const growthPotential = clamp01(
     moistureDrivenGrowth +
-    soilSupport
+    moistureSuitability * soilSupport
   );
   const selfLimiting = Math.max(0, 1 - cell.vegetation * selfLimitingFactor);
   const growthDelta = growthPotential * growthCap * selfLimiting;
-  const dryness = 1 - moisture;
+  const drought = clamp01(1 - moisture / Math.max(0.001, effectiveIdealMoisture));
+  // 水深 / (水深 + 保水容量の深さ) は、全水量に占める地表水の割合に等しい。
+  const capacity = cell.area * SOIL_RETENTION;
+  const submergence = waterVolume > capacity ? 1 - capacity / waterVolume : 0;
   const decayDelta =
     baselineVegetationDecay *
-    dryness *
+    (1 - moistureSuitability) *
     (1 - cell.fertility * 0.4) *
     (1 - neighboringVegetation * 0.35) *
     cell.vegetation;
@@ -140,7 +145,7 @@ export function updateVegetation(
     cell.vegetation +
     growthDelta -
     decayDelta -
-    dryness * dryVegetationDecay * cell.vegetation;
+    (drought + submergence) * waterStressDecay * cell.vegetation;
 
   return clamp01(activated);
 }
@@ -150,27 +155,20 @@ export function updateFertility(
   nextCells: Cell[],
   context: SimulationStepContext
 ): number {
-  if (cell.terrainKind === "water") {
-    return cell.fertility;
-  }
-
   const {
     fertilityRecoveryFromVegetation,
     fertilityErosionFromDryness,
     fertilityLeachingFromWetness,
-    fertilityWaterloggingFromAdjacency,
     fertilityBaseRecovery
   } = context.config;
   const moisture = nextCells[cell.id].nextMoisture;
   const vegetation = nextCells[cell.id].nextVegetation;
-  const adjacentWaterInfluence = getAdjacentWaterInfluence(cell, nextCells);
   const recovery = vegetation * (1 - cell.fertility) * fertilityRecoveryFromVegetation;
   const erosion = (1 - vegetation) * (1 - moisture) * fertilityErosionFromDryness;
   const leaching = Math.max(0, moisture - 0.8) * fertilityLeachingFromWetness;
-  const waterlogging = adjacentWaterInfluence * moisture * fertilityWaterloggingFromAdjacency;
   const baseRecovery = (cell.baseFertility - cell.fertility) * fertilityBaseRecovery;
 
-  return clamp01(cell.fertility + recovery - erosion - leaching - waterlogging + baseRecovery);
+  return clamp01(cell.fertility + recovery - erosion - leaching + baseRecovery);
 }
 
 function advect(cells: Cell[], field: Float64Array, windSpeed: number) {

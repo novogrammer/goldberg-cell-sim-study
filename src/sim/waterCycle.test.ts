@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { SimulationClock } from "./simulationClock";
 import type { Cell } from "../types";
 import { createGoldbergMesh, initialWaterVolume, randomizeCellState } from "./goldberg";
 import { DEFAULT_RULE_CONFIG, stepSimulation } from "./simulation";
@@ -35,11 +36,25 @@ it("蒸発は陸と湖の有限の水量から一度だけ差し引く", () => {
 });
 
 it("蒸散は水蒸気の空き容量まで土壌の水を移す", () => {
-  const next = step({ vegetation: 1, moisture: 0.8, waterVapor: 0.99 }, {
+  const next = step({ vegetation: 1, moisture: 0.8, waterVapor: 0.99, sunlight: 1 }, {
     ...isolated, vegetationMoistureConsumption: 0.09, moistureDecay: 0, condensationRate: 0
   });
   expect(next.waterVapor).toBeCloseTo(1, 12);
   expect(next.moisture).toBeCloseTo(0.79, 12);
+});
+
+it("蒸散は日照に追従し、夜は真昼の 10% で、適湿以上では吸水量が頭打ちになる", () => {
+  const config = { ...isolated, moistureDecay: 0,
+    vegetationMoistureConsumption: DEFAULT_RULE_CONFIG.vegetationMoistureConsumption };
+  const vapor = (moisture: number, sunlight: number) =>
+    step({ vegetation: 1, moisture, sunlight }, config).waterVapor;
+  const noon = vapor(0.45, 1);
+  expect(noon).toBeCloseTo(0.12, 12);
+  expect(vapor(0.45, 0)).toBeCloseTo(noon * 0.1, 12);
+  expect(vapor(0.45, 0.5)).toBeCloseTo(noon * 0.55, 12);
+  expect(vapor(0.225, 1)).toBeCloseTo(noon / 2, 12);
+  expect(vapor(0, 1)).toBe(0);
+  expect(vapor(1, 1)).toBeCloseTo(noon, 12);
 });
 
 it("湿った空気で凝結し、乾いた空気で雲が再蒸発する", () => {
@@ -79,13 +94,18 @@ it("飽和した上流に降った雨は同じステップで下流の土壌へ�
 });
 
 it("風・蒸発・蒸散・降雨・地表流を含めて全球の総水量を保存する", () => {
-  let cells: Cell[] = randomizeCellState(createGoldbergMesh(10).cells).map(c => ({
+  const mesh = createGoldbergMesh(10);
+  const clock = new SimulationClock();
+  let cells: Cell[] = randomizeCellState(mesh.cells).map(c => ({
     ...c, waterVapor: (c.id % 11) / 10
   }));
   const total = () => cells.reduce((s, c) => s + c.waterVolume + c.area * 0.01 * (c.waterVapor + c.cloudCover), 0);
   const initial = total();
-  for (let i = 0; i < 100; i++) {
-    cells = stepSimulation(cells);
+  for (let i = 0; i < 360; i++) {
+    clock.step();
+    cells = stepSimulation(cells, DEFAULT_RULE_CONFIG, {
+      faces: mesh.geometry.faces, rotationAngle: clock.stepRotationAngle
+    });
     expect(cells.every(c => c.waterVolume >= 0 && c.waterVapor === c.nextWaterVapor &&
       [c.waterVapor, c.moisture, c.cloudCover].every(v => v >= 0 && v <= 1))).toBe(true);
   }
