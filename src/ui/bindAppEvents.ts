@@ -23,7 +23,6 @@ class AppEventController {
     this.bindElement(this.elements.toggleButton, "click", this.onTogglePlay);
     this.bindElement(this.elements.viewModeButton, "click", this.onViewMode);
     this.bindElement(this.elements.paintModeButton, "click", this.onPaintMode);
-    this.bindElement(this.elements.rotateButton, "click", this.onToggleAutoRotate);
     this.bindElement(this.elements.stepButton, "click", this.onStep);
     this.bindElement(this.elements.randomizeButton, "click", this.onRandomize);
     this.bindElement(this.elements.landButton, "click", () => this.handlers.onSetBrush("land"));
@@ -56,9 +55,6 @@ class AppEventController {
   }
 
   private endPointerInteraction(pointerId: number | null = this.activePointerId) {
-    if (this.isPointerDragging) {
-      this.handlers.onCanvasCameraDragChange(false);
-    }
     if (pointerId !== null) {
       this.releasePointerCaptureIfHeld(pointerId);
     }
@@ -90,10 +86,6 @@ class AppEventController {
     this.endPainting();
     this.endPointerInteraction();
     this.handlers.onSetMode("paint");
-  }
-
-  private onToggleAutoRotate() {
-    this.handlers.onToggleAutoRotate();
   }
 
   private onStep() {
@@ -136,7 +128,6 @@ class AppEventController {
       }
 
       this.isPointerDragging = true;
-      this.handlers.onCanvasCameraDragChange(true);
       this.lastPointerClientX = event.clientX;
       this.lastPointerClientY = event.clientY;
       this.capturePointerIfPossible(event.pointerId);

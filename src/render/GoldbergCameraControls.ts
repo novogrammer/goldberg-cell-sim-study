@@ -1,11 +1,10 @@
-import { PerspectiveCamera } from "three/webgpu";
+import { Group, Matrix4, Raycaster, type PerspectiveCamera, type Vector2 } from "three/webgpu";
 
 const MIN_CAMERA_DISTANCE = 2.4;
 const MAX_CAMERA_DISTANCE = 7.5;
 const ROTATION_SENSITIVITY = 0.005;
 const ZOOM_SENSITIVITY = 0.0012;
 const CAMERA_DAMPING_SPEED = 10.5;
-const AUTO_ROTATE_SPEED = 0.6;
 const POLAR_EPSILON = 0.32;
 
 function clampPolar(value: number) {
@@ -18,7 +17,6 @@ function clampRadius(value: number) {
 
 export class GoldbergCameraControls {
   enabled = true;
-  autoRotate = false;
 
   private currentAzimuth = 0;
   private targetAzimuth = 0;
@@ -26,16 +24,20 @@ export class GoldbergCameraControls {
   private targetPolar = Math.PI / 2;
   private currentRadius = 4.4;
   private targetRadius = 4.4;
-  private isDragging = false;
-  constructor(private readonly camera: PerspectiveCamera) {}
+  private readonly rig = new Group();
+  private readonly raycaster = new Raycaster();
+  private readonly worldToPlanet = new Matrix4();
+
+  constructor(private readonly camera: PerspectiveCamera, private readonly planet: Group) {
+    this.rig.name = "CameraRig";
+    planet.add(this.rig);
+    this.rig.add(camera);
+    this.applyCameraTransform();
+  }
 
   update(deltaSeconds: number) {
     if (!this.enabled) {
       return;
-    }
-
-    if (this.autoRotate && !this.isDragging) {
-      this.targetAzimuth += AUTO_ROTATE_SPEED * deltaSeconds;
     }
 
     const damping = 1 - Math.exp(-CAMERA_DAMPING_SPEED * deltaSeconds);
@@ -60,28 +62,20 @@ export class GoldbergCameraControls {
     }
   }
 
-  setAutoRotate(enabled: boolean) {
-    this.autoRotate = enabled;
-    if (!enabled) {
-      this.syncTargetsToCurrentState();
-    }
+  getCameraPosition(): [number, number, number] {
+    return this.camera.position.clone().applyQuaternion(this.rig.quaternion).toArray();
   }
 
-  getCameraPosition(): [number, number, number] {
-    return [
-      this.camera.position.x,
-      this.camera.position.y,
-      this.camera.position.z
-    ];
+  getPlanetRay(pointer: Vector2) {
+    this.camera.updateWorldMatrix(true, false);
+    this.raycaster.setFromCamera(pointer, this.camera);
+    this.worldToPlanet.copy(this.planet.matrixWorld).invert();
+    return this.raycaster.ray.applyMatrix4(this.worldToPlanet);
   }
 
   rotateByPointerDelta(deltaX: number, deltaY: number) {
     this.targetAzimuth -= deltaX * ROTATION_SENSITIVITY;
     this.targetPolar = clampPolar(this.targetPolar - deltaY * ROTATION_SENSITIVITY);
-  }
-
-  setDragging(isDragging: boolean) {
-    this.isDragging = isDragging;
   }
 
   zoomByWheelDelta(deltaY: number) {
@@ -95,12 +89,7 @@ export class GoldbergCameraControls {
   }
 
   private applyCameraTransform() {
-    const sinPolar = Math.sin(this.currentPolar);
-    this.camera.position.set(
-      Math.sin(this.currentAzimuth) * sinPolar * this.currentRadius,
-      Math.cos(this.currentPolar) * this.currentRadius,
-      Math.cos(this.currentAzimuth) * sinPolar * this.currentRadius
-    );
-    this.camera.lookAt(0, 0, 0);
+    this.rig.rotation.set(this.currentPolar - Math.PI / 2, this.currentAzimuth, 0, "YXZ");
+    this.camera.position.set(0, 0, this.currentRadius);
   }
 }

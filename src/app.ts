@@ -5,7 +5,7 @@ import { paintAtPickedPoint, toggleSelectedCell } from "./editor/planetEditor";
 import { createSimulationView } from "./render/createSimulationView";
 import { createGoldbergMesh, randomizeCellState } from "./sim/goldberg";
 import { DEFAULT_RULE_CONFIG, stepSimulation } from "./sim/simulation";
-import { getNextSimulationTick } from "./sim/simulationClock";
+import { SimulationClock } from "./sim/simulationClock";
 import type { Cell } from "./types";
 import { bindAppEvents } from "./ui/bindAppEvents";
 import { buildSelectedCellSummary } from "./ui/buildSelectedCellSummary";
@@ -37,6 +37,7 @@ class AppController {
   private readonly elements: ReturnType<typeof createAppLayout>;
   private readonly meshData = createGoldbergMesh(DISPLAY_FREQUENCY);
   private readonly view: ReturnType<typeof createSimulationView>;
+  private readonly clock = new SimulationClock();
   private windAngle = 0;
   private isDisposed = false;
 
@@ -46,11 +47,9 @@ class AppController {
       speed: 6,
       pausedByUser: false,
       pausedByPaint: false,
-      autoRotate: false,
       isPaintMode: false,
       brushTerrainKind: "land",
       lastPaintedCellId: null,
-      lastTick: 0,
       selectedCellId: null
     };
 
@@ -66,7 +65,6 @@ class AppController {
       this.meshData,
       this.appState.cells
     );
-    this.view.setAutoRotate(this.appState.autoRotate);
     this.cleanupEvents = bindAppEvents(
       this.elements,
       this.view.canvasElement,
@@ -95,7 +93,6 @@ class AppController {
     return {
       isPaintMode: this.appState.isPaintMode,
       isPlaying,
-      autoRotate: this.appState.autoRotate,
       speed: this.appState.speed,
       brushTerrainKind: this.appState.brushTerrainKind,
       selectedCellSummary: buildSelectedCellSummary(
@@ -111,7 +108,11 @@ class AppController {
 
   private step(timing: "immediate" | "staged") {
     this.windAngle = (this.windAngle + DEFAULT_RULE_CONFIG.windSpeed) % (2 * Math.PI);
-    this.syncScene(stepSimulation(this.appState.cells, DEFAULT_RULE_CONFIG), timing);
+    const next = stepSimulation(this.appState.cells, DEFAULT_RULE_CONFIG, {
+      faces: this.meshData.geometry.faces,
+      rotationAngle: this.clock.stepRotationAngle
+    });
+    this.syncScene(next, timing);
   }
 
   private syncScene(nextCells: AppState["cells"], timing: "immediate" | "staged" = "immediate") {
@@ -122,7 +123,10 @@ class AppController {
   }
 
   private setPaintMode(enabled: boolean) {
-    if (enabled) this.view.flushCellUpdates();
+    if (enabled) {
+      this.clock.pause();
+      this.view.flushCellUpdates();
+    }
     this.appState.isPaintMode = enabled;
     this.appState.pausedByPaint = enabled;
     this.appState.lastPaintedCellId = null;
@@ -170,21 +174,21 @@ class AppController {
       getIsPaintMode: () => this.appState.isPaintMode,
       onTogglePlay: () => {
         this.appState.pausedByUser = !this.appState.pausedByUser;
-        if (this.appState.pausedByUser) this.view.flushCellUpdates();
+        if (this.appState.pausedByUser) {
+          this.clock.pause();
+          this.view.flushCellUpdates();
+        }
         this.refreshHud();
       },
       onSetMode: (mode) => {
         this.setPaintMode(mode === "paint");
       },
-      onToggleAutoRotate: () => {
-        this.appState.autoRotate = !this.appState.autoRotate;
-        this.view.setAutoRotate(this.appState.autoRotate);
-        this.refreshHud();
-      },
       onStep: () => {
+        this.clock.step();
         this.step("immediate");
       },
       onRandomize: () => {
+        this.clock.reset();
         this.windAngle = 0;
         this.syncScene(randomizeCellState(this.meshData.cells, Math.random() * 1000));
       },
@@ -228,9 +232,6 @@ class AppController {
       onCanvasRotate: (deltaX, deltaY) => {
         this.view.rotateCameraByPixels(deltaX, deltaY);
       },
-      onCanvasCameraDragChange: (isDragging) => {
-        this.view.setCameraDragging(isDragging);
-      },
       onCanvasZoom: (deltaY) => {
         this.view.zoomCameraByDelta(deltaY);
       }
@@ -268,19 +269,11 @@ class AppController {
 
     const isPlaying = !this.appState.pausedByUser && !this.appState.pausedByPaint;
 
-    if (isPlaying) {
-      const nextTick = getNextSimulationTick(
-        this.appState.lastTick,
-        timestamp,
-        this.appState.speed
-      );
-      if (nextTick !== null) {
-        this.step("staged");
-        this.appState.lastTick = nextTick;
-      }
+    if (isPlaying && this.clock.advance(timestamp, this.appState.speed)) {
+      this.step("staged");
     }
 
-    this.view.render();
+    this.view.render(this.clock.rotationAngle);
   }
 }
 

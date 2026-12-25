@@ -1,6 +1,6 @@
-import { SEA_LEVEL } from "./goldberg";
+import { SEA_LEVEL, updateSunlight } from "./goldberg";
 import { SurfaceWater } from "./surfaceWater";
-import type { Cell, SimulationRuleConfig, SimulationStepContext } from "../types";
+import type { Cell, CellFaceGeometry, SimulationRuleConfig, SimulationStepContext } from "../types";
 
 export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
   windSpeed: 0.008, // rad / step
@@ -205,18 +205,22 @@ function advect(cells: Cell[], field: Float64Array, windSpeed: number) {
 
 export function stepSimulation(
   cells: Cell[],
-  config: SimulationRuleConfig = DEFAULT_RULE_CONFIG
+  config: SimulationRuleConfig = DEFAULT_RULE_CONFIG,
+  rotation?: { faces: readonly CellFaceGeometry[]; rotationAngle: number }
 ): Cell[] {
   const context: SimulationStepContext = { config };
 
+  const next = cells.map(cell => ({ ...cell }));
+  if (rotation) updateSunlight(next, rotation.faces, rotation.rotationAngle);
+
   const water = new SurfaceWater(cells);
-  const vapor = Float64Array.from(cells, cell => evapotranspire(cell, water, config));
+  const vapor = Float64Array.from(next, cell => evapotranspire(cell, water, config));
   water.diffuse(config.moistureSpread);
   const clouds = Float64Array.from(cells, c => c.cloudCover);
   advect(cells, vapor, config.windSpeed);
   advect(cells, clouds, config.windSpeed);
 
-  const next = cells.map(cell => {
+  for (const cell of next) {
     const { id } = cell;
     const altitude = clamp01((cell.elevation - SEA_LEVEL) / (1 - SEA_LEVEL));
     const saturation = clamp01(config.vaporSaturation - config.altitudeSaturationDrop * altitude);
@@ -228,13 +232,10 @@ export function stepSimulation(
     const cloud = clouds[id] + condensed;
     const rain = Math.max(0, cloud - config.rainThreshold) * config.rainRate;
     water.waterVolume[id] += rain * cell.area * ATMOSPHERE_DEPTH_UNIT;
-    return {
-      ...cell,
-      nextWaterVapor: vapor[id] - condensed,
-      nextCloudCover: cloud - rain,
-      rainfall: rain
-    };
-  });
+    cell.nextWaterVapor = vapor[id] - condensed;
+    cell.nextCloudCover = cloud - rain;
+    cell.rainfall = rain;
+  }
 
   water.routeSurfaceWater();
   for (const cell of next) {

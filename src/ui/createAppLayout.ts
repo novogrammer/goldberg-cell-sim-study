@@ -33,10 +33,6 @@ export function createAppLayout(
       </div>
 
       <div class="utilities">
-        <button type="button" data-action="rotate" title="Auto Rotate" aria-label="Auto Rotate">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M4 10c-5 3-3 6 8 6 10 0 14-4 8-6m-2 3 2-3 3 1"/></svg>
-          <span>Auto Rotate</span>
-        </button>
         <button type="button" popovertarget="info" title="Controls & mesh" aria-label="Controls & mesh">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.5"/></svg>
         </button>
@@ -103,7 +99,6 @@ export function createAppLayout(
   const viewport = root.querySelector<HTMLElement>("[data-role='viewport']");
   const toggleButton = root.querySelector<HTMLButtonElement>("[data-action='toggle']");
   const viewModeButton = root.querySelector<HTMLButtonElement>("[data-action='view-mode']");
-  const rotateButton = root.querySelector<HTMLButtonElement>("[data-action='rotate']");
   const paintModeButton = root.querySelector<HTMLButtonElement>("[data-action='paint-mode']");
   const stepButton = root.querySelector<HTMLButtonElement>("[data-action='step']");
   const randomizeButton = root.querySelector<HTMLButtonElement>("[data-action='randomize']");
@@ -130,7 +125,6 @@ export function createAppLayout(
     !viewport ||
     !toggleButton ||
     !viewModeButton ||
-    !rotateButton ||
     !paintModeButton ||
     !stepButton ||
     !randomizeButton ||
@@ -160,7 +154,6 @@ export function createAppLayout(
     viewport,
     toggleButton,
     viewModeButton,
-    rotateButton,
     paintModeButton,
     stepButton,
     randomizeButton,

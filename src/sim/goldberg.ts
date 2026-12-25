@@ -375,6 +375,19 @@ export function initialWaterVolume(area: number, elevation: number, moisture: nu
   return area * (SOIL_RETENTION * moisture + Math.max(0, SEA_LEVEL - elevation));
 }
 export const SUN_POSITION = [-4, 5, 4.5] as const;
+const SUN_DIRECTION = new Vector3(...SUN_POSITION).normalize();
+
+export function updateSunlight(cells: Cell[], faces: readonly CellFaceGeometry[], rotationAngle: number) {
+  // 惑星の +Y 自転の逆回転を太陽方向に一度だけ適用する。
+  const cos = Math.cos(rotationAngle);
+  const sin = Math.sin(rotationAngle);
+  const x = SUN_DIRECTION.x * cos - SUN_DIRECTION.z * sin;
+  const z = SUN_DIRECTION.x * sin + SUN_DIRECTION.z * cos;
+  for (const cell of cells) {
+    const normal = faces[cell.id].normal;
+    cell.sunlight = clamp01(normal[0] * x + normal[1] * SUN_DIRECTION.y + normal[2] * z);
+  }
+}
 
 // 球面上の広い起伏と小さな起伏を重ね、セル ID や経度の継ぎ目に依存させない。
 function elevationAt({ x, y, z }: Vector3) {
@@ -433,7 +446,6 @@ function createInitialPlanetEnvironment(
   cells: Cell[],
   geometry: GoldbergPolyhedronGeometry
 ): Cell[] {
-  const toSun = new Vector3(...SUN_POSITION).normalize();
   const corners = geometry.vertices.map(v => new Vector3(...v).normalize());
   return cells.map((cell) => {
     const face = geometry.faces[cell.id];
@@ -461,7 +473,6 @@ function createInitialPlanetEnvironment(
       ...cell,
       terrainKind,
       elevation,
-      sunlight: clamp01(center.dot(toSun)),
       baseFertility: fertility,
       fertility,
       geology,
@@ -491,6 +502,7 @@ export function createGoldbergMesh(frequency = DEFAULT_GOLDBERG_FREQUENCY): Gold
   const topology = createGoldbergTopology(frequency);
   const geometry = createGoldbergPolyhedronGeometry(topology);
   const cells = createInitialPlanetEnvironment(topology.cells, geometry);
+  updateSunlight(cells, geometry.faces, 0);
 
   const pentagonCount = cells.filter((cell) => cell.isPentagon).length;
   const hexagonCount = cells.length - pentagonCount;

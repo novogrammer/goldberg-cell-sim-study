@@ -28,7 +28,6 @@ describe("updateHud", () => {
     const initialHudState: HudState = {
       isPaintMode: false,
       isPlaying: true,
-      autoRotate: false,
       speed: 6,
       brushTerrainKind: "land",
       selectedCellSummary: null
@@ -44,8 +43,6 @@ describe("updateHud", () => {
     expect(elements.viewportSelectionCard.hidden).toBe(true);
     expect(elements.brushGroup.hidden).toBe(true);
     expect(elements.speedStat.textContent).toBe("6");
-    updateHud(elements, { ...initialHudState, autoRotate: true });
-    expect(elements.rotateButton.getAttribute("aria-pressed")).toBe("true");
     expect(elements.speedSlider.disabled).toBe(false);
   });
 
@@ -53,7 +50,6 @@ describe("updateHud", () => {
     const initialHudState: HudState = {
       isPaintMode: true,
       isPlaying: false,
-      autoRotate: true,
       speed: 9,
       brushTerrainKind: "water",
       selectedCellSummary: {
@@ -78,7 +74,6 @@ describe("updateHud", () => {
     expect(elements.viewModeButton.getAttribute("aria-pressed")).toBe("false");
     expect(elements.paintModeButton.getAttribute("aria-pressed")).toBe("true");
     expect(elements.toggleButton.disabled).toBe(true);
-    expect(elements.rotateButton.disabled).toBe(true);
     expect(elements.speedSlider.disabled).toBe(true);
     expect(elements.speedSlider.value).toBe("9");
     expect(elements.viewportSelectionCard.hidden).toBe(false);
