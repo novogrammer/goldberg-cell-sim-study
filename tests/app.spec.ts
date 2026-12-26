@@ -93,6 +93,7 @@ test('Goldberg シミュレーション画面が表示される', async ({ page 
     page.getByRole('heading', { name: 'Goldberg Cell Simulation' })
   ).toBeVisible();
   await expect(page.locator('canvas')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Auto Rotate' })).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Brush' })).toBeHidden();
   await expect(page.locator('[data-stat="frequency"]')).toBeHidden();
   await clickControl(page.getByRole('button', { name: 'Controls & mesh' }));
@@ -103,7 +104,7 @@ test('Goldberg シミュレーション画面が表示される', async ({ page 
 test('閲覧モードではドラッグしてカメラを回転できる', async ({ page }) => {
   await page.goto('/');
 
-  await clickControl(page.getByRole('button', { name: 'Auto Rotate' }));
+  await page.waitForFunction(() => !!window.__goldbergTestState);
   const before = await getCameraPosition(page);
   if (!before) {
     throw new Error('Camera position hook was not available.');
@@ -125,7 +126,7 @@ test('閲覧モードではドラッグしてカメラを回転できる', async
 test('閲覧モードで下方向にドラッグするとカメラは上方向へ回る', async ({ page }) => {
   await page.goto('/');
 
-  await clickControl(page.getByRole('button', { name: 'Auto Rotate' }));
+  await page.waitForFunction(() => !!window.__goldbergTestState);
   const before = await getCameraPosition(page);
   if (!before) {
     throw new Error('Camera position hook was not available.');
@@ -147,7 +148,7 @@ test('閲覧モードで下方向にドラッグするとカメラは上方向�
 test('閲覧モードではホイールでズームできる', async ({ page }) => {
   await page.goto('/');
 
-  await clickControl(page.getByRole('button', { name: 'Auto Rotate' }));
+  await page.waitForFunction(() => !!window.__goldbergTestState);
   const before = await getCameraPosition(page);
   if (!before) {
     throw new Error('Camera position hook was not available.');

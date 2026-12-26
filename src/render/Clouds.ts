@@ -1,8 +1,8 @@
 import {
   BackSide, Color, Data3DTexture, DoubleSide, Float32BufferAttribute, HalfFloatType, InstancedBufferGeometry,
-  LineBasicNodeMaterial, LineSegments, LinearFilter, Mesh, MeshBasicNodeMaterial,
+  LineBasicNodeMaterial, LineSegments, LinearFilter, Matrix3, Mesh, MeshBasicNodeMaterial,
   NodeMaterial, RedFormat, RenderTarget, RGFormat, SphereGeometry,
-  type Camera, type DirectionalLight, type Node, type Scene, type WebGPURenderer
+  type Camera, type DirectionalLight, type Node, type Group, type WebGPURenderer
 } from "three/webgpu";
 import {
   Fn, If, Loop, cameraPosition, float, frontFacing, hash, instanceIndex, lightPosition,
@@ -141,6 +141,7 @@ export class Clouds {
   private readonly volume = new Data3DTexture(this.data, SIZE, SIZE, SIZE);
   private readonly detail = createCloudDetail();
   private readonly angle = uniform(0);
+  private readonly worldToPlanet = uniform(new Matrix3());
   private readonly geometry = new SphereGeometry(OUTER, 96, 64);
   private readonly material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide });
   private readonly drops: ReturnType<typeof createRaindrops>;
@@ -156,7 +157,7 @@ export class Clouds {
   private readonly rainfall: Float64Array;
   private readonly points: ReturnType<typeof createCloudSamples>;
 
-  constructor(scene: Scene, sun: DirectionalLight, faces: CellFaceGeometry[]) {
+  constructor(private readonly planet: Group, sun: DirectionalLight, faces: CellFaceGeometry[]) {
     this.points = createCloudSamples(faces);
     this.cover = new Float64Array(faces.length).fill(NaN);
     this.rainfall = new Float64Array(faces.length);
@@ -166,7 +167,8 @@ export class Clouds {
       volume.minFilter = volume.magFilter = LinearFilter;
       volume.needsUpdate = true;
     }
-    const light = lightPosition(sun).normalize();
+    // 雲量・風・雨粒は惑星ローカル座標で扱う。太陽と視線はワールドから変換する。
+    const light = this.worldToPlanet.mul(lightPosition(sun)).normalize();
     const cos = this.angle.cos(), sin = this.angle.sin();
     const weather = (p: Node<"vec3">) => texture3D(this.volume, p.div(DIAMETER).add(0.5), 0);
     const density = (p: Node<"vec3">, cover = weather(p).r) => {
@@ -183,8 +185,10 @@ export class Clouds {
     const rainSamples = 20;
     const march = Fn(() => {
       // 球の表裏で雲層の手前と奥を分担する。
-      const ray = positionWorld.sub(cameraPosition).normalize().toConst();
-      const closest = cameraPosition.sub(ray.mul(cameraPosition.dot(ray))).toConst();
+      const eye = this.worldToPlanet.mul(cameraPosition).toConst();
+      const point = this.worldToPlanet.mul(positionWorld).toConst();
+      const ray = point.sub(eye).normalize().toConst();
+      const closest = eye.sub(ray.mul(eye.dot(ray))).toConst();
       const r2 = closest.dot(closest);
       const outer = float(OUTER ** 2).sub(r2).max(0).sqrt();
       const inner = float(INNER ** 2).sub(r2).max(0).sqrt();
@@ -224,7 +228,7 @@ export class Clouds {
           });
         });
       });
-      const daylight = positionWorld.normalize().dot(light).smoothstep(-0.25, 0.65);
+      const daylight = point.normalize().dot(light).smoothstep(-0.25, 0.65);
       const rainColor = vec3(0.26, 0.44, 0.63).mul(daylight.add(0.1));
       const throughRain = depth.mul(-11).exp().toConst();
       const mist = rainColor.mul(throughRain.oneMinus());
@@ -248,15 +252,14 @@ export class Clouds {
       texture(this.frontTarget.texture, screenUV), texture(this.backTarget.texture, screenUV)
     ).toConst();
     this.material.colorNode = vec4(sample.rgb.div(sample.a.max(0.001)), sample.a.mul(0.91).mul(distant));
-    scene.add(this.layer);
-
     this.drops = createRaindrops(light, distant, rainStrength);
-    scene.add(this.drops);
+    planet.add(this.layer, this.drops);
 
     // 地表から太陽方向に進み、雲層の中心付近を参照して影を落とす。
-    const along = positionWorld.dot(light);
-    const distance = along.mul(along).add(RADIUS ** 2).sub(positionWorld.dot(positionWorld)).max(0).sqrt().sub(along);
-    const center = positionWorld.add(light.mul(distance));
+    const surface = this.worldToPlanet.mul(positionWorld);
+    const along = surface.dot(light);
+    const distance = along.mul(along).add(RADIUS ** 2).sub(surface.dot(surface)).max(0).sqrt().sub(along);
+    const center = surface.add(light.mul(distance));
     const shade = density(center).add(density(center.add(light.mul(0.03))))
       .add(density(center.sub(light.mul(0.03)))).mul(0.19).mul(distance.smoothstep(0, 0.06));
     this.terrainShadow = shadow(sun);
@@ -264,6 +267,8 @@ export class Clouds {
   }
 
   renderHalfResolution(renderer: WebGPURenderer, camera: Camera) {
+    // 原点を共有し、親には回転のみを適用する。雨粒と雲影は近景でも更新する。
+    this.worldToPlanet.value.setFromMatrix4(this.planet.matrixWorld).transpose();
     if (!this.layer.visible) return;
     const width = Math.ceil(renderer.domElement.width / 2);
     const height = Math.ceil(renderer.domElement.height / 2);

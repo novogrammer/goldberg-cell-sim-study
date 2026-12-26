@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Vector3 } from "three/webgpu";
 
-import { createGoldbergMesh, SUN_POSITION } from "./goldberg";
+import { createGoldbergMesh, randomizeCellState, SUN_POSITION, updateSunlight } from "./goldberg";
 
 describe("createGoldbergMesh", () => {
   const mesh = createGoldbergMesh();
@@ -56,6 +56,60 @@ describe("createGoldbergMesh", () => {
     const landCells = mesh.cells.filter((cell) => cell.terrainKind === "land");
     expect(waterCells.length).toBeGreaterThan(0);
     expect(landCells.length).toBeGreaterThan(0);
+  });
+
+  it("生成時と Randomize で地質に応じて植生を制限し、残りを初期肥沃度にする", () => {
+    const planet = createGoldbergMesh(10);
+    const { cells } = planet;
+    const randomized = randomizeCellState(planet);
+    for (const cell of [...cells, ...randomized]) {
+      expect(cell.fertility).toBeGreaterThanOrEqual(0);
+      expect(cell.fertility + 0.5 * cell.vegetation).toBeCloseTo(cell.geology, 14);
+      expect(cell.baseFertility).toBe(cell.fertility);
+      expect(cell.nextVegetation).toBe(cell.vegetation);
+    }
+    const capped = randomized.filter(c => c.terrainKind === "land" && c.fertility === 0);
+    expect(capped.length).toBeGreaterThan(0);
+  });
+
+  it("シード 0.5 の 0 日目は降雨と地表流がなく、同じシードで再現できる", () => {
+    const planet = createGoldbergMesh(10);
+    const cells = randomizeCellState(planet, 0.5);
+    expect(cells.every(c => c.surfaceOutflow === null && c.rainfall === 0)).toBe(true);
+    const other = randomizeCellState(planet, 1);
+    expect(other.some(c => c.cloudCover !== cells[c.id].cloudCover)).toBe(true);
+    expect(randomizeCellState(planet, 0.5)).toEqual(cells);
+  });
+
+  it("Randomize は湿潤度 0.4 付近で植生が多く、15 度前の日照で水分だけを補正する", () => {
+    const planet = createGoldbergMesh(10);
+    const delayed = planet.cells.map(c => ({ ...c }));
+    updateSunlight(delayed, planet.geometry.faces, -Math.PI / 12);
+    const cells = randomizeCellState(planet);
+    const land = cells.filter(c => c.terrainKind === "land").sort((a, b) => a.waterVapor - b.waterVapor);
+    for (const [i, c] of land.entries()) {
+      const base = 0.1 + 0.97 * (i + 0.5) / land.length;
+      const adjusted = base * (1 - 0.5 * c.vegetation * delayed[c.id].sunlight);
+      expect(c.moisture).toBeCloseTo(Math.min(1, adjusted), 12);
+      expect(c.sunlight).toBe(planet.cells[c.id].sunlight);
+      if (base >= 0.39 && base <= 0.41 && c.geology >= 0.4) expect(c.vegetation).toBeGreaterThan(0.79);
+      if (base >= 1) expect(c.vegetation).toBeCloseTo(0.15);
+      if (base < 0.12) expect(c.vegetation).toBeLessThan(0.3);
+    }
+    expect(land.some(c => c.waterVolume > c.area * 0.01)).toBe(true);
+    expect(land.every(c => c.waterVolume <= c.area * 0.0101)).toBe(true);
+  });
+
+  it("Randomize で元のメッシュを保ち、従来の総水量を海・陸・大気に配り直す", () => {
+    const planet = createGoldbergMesh(10);
+    const before = structuredClone(planet.cells);
+    const cells = randomizeCellState(planet, 0.5);
+    expect(planet.cells).toEqual(before);
+    const total = cells.reduce((sum, c) => sum + c.waterVolume + 0.01 * c.area * (c.waterVapor + c.cloudCover), 0);
+    expect(total).toBeCloseTo(0.5843874073492968, 12);
+    for (const c of cells) {
+      expect([c.nextMoisture, c.nextWaterVapor, c.nextCloudCover]).toEqual([c.moisture, c.waterVapor, c.cloudCover]);
+    }
   });
 
   it("全セルの fertility と geology を初期化する", () => {

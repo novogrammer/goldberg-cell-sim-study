@@ -16,7 +16,6 @@ export interface SelectedCellSummary {
 export interface HudState {
   isPaintMode: boolean;
   isPlaying: boolean;
-  autoRotate: boolean;
   speed: number;
   brushTerrainKind: Cell["terrainKind"];
   selectedCellSummary: SelectedCellSummary | null;
@@ -27,7 +26,6 @@ export interface AppElements {
   viewport: HTMLElement;
   toggleButton: HTMLButtonElement;
   viewModeButton: HTMLButtonElement;
-  rotateButton: HTMLButtonElement;
   paintModeButton: HTMLButtonElement;
   stepButton: HTMLButtonElement;
   randomizeButton: HTMLButtonElement;
@@ -54,7 +52,6 @@ export interface AppEventHandlers {
   getIsPaintMode: () => boolean;
   onTogglePlay: () => void;
   onSetMode: (mode: "view" | "paint") => void;
-  onToggleAutoRotate: () => void;
   onStep: () => void;
   onRandomize: () => void;
   onSetBrush: (terrainKind: Cell["terrainKind"]) => void;
@@ -67,6 +64,5 @@ export interface AppEventHandlers {
   onDeselect: () => void;
   onCanvasSelect: (clientX: number, clientY: number) => void;
   onCanvasRotate: (deltaX: number, deltaY: number) => void;
-  onCanvasCameraDragChange: (isDragging: boolean) => void;
   onCanvasZoom: (deltaY: number) => void;
 }

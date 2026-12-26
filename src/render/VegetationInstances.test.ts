@@ -22,9 +22,11 @@ function createCell(overrides: Partial<Cell> = {}): Cell {
     cloudCover: 0,
     nextCloudCover: 0,
     rainfall: 0,
+    surfaceOutflow: null,
     waterVapor: 0,
     nextWaterVapor: 0,
     moisture: 0.5,
+    waterVolume: 0.005,
     nextMoisture: 0.5,
     vegetation: 0.9,
     nextVegetation: 0.9,
@@ -243,4 +245,32 @@ describe("VegetationInstances", () => {
 
     instances.dispose();
   });
+});
+
+it("川の中の草木は描かず、水際で縮め、流路がなくなると元の配置に戻す", () => {
+  const instances = new VegetationInstances(1, new Data3DTexture());
+  const cell = createCell();
+  const layout = createCellVegetationLayout(createFace(), cell);
+  const sample = (distance: number) => {
+    instances.sync([cell], () => layout, surface, { bankDistance: () => distance * layout.sizeUnit });
+    return [instances.treeMesh, instances.weedMesh].map(mesh => {
+      if (!mesh.count) return 0;
+      const matrix = new Matrix4();
+      mesh.getMatrixAt(0, matrix);
+      return new Vector3().setFromMatrixColumn(matrix, 1).length();
+    });
+  };
+  try {
+    const full = sample(1);
+    expect(sample(-0.01)).toEqual([0, 0]);
+    const shore = sample(0.1);
+    for (let i = 0; i < 2; i++) {
+      expect(shore[i]).toBeGreaterThan(0);
+      expect(shore[i]).toBeLessThan(full[i]);
+    }
+    expect(sample(Infinity)).toEqual(full);
+    expect(cell.vegetation).toBe(0.9);
+  } finally {
+    instances.dispose();
+  }
 });

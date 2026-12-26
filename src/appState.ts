@@ -5,10 +5,8 @@ export interface AppState {
   speed: number;
   pausedByUser: boolean;
   pausedByPaint: boolean;
-  autoRotate: boolean;
   isPaintMode: boolean;
   brushTerrainKind: Cell["terrainKind"];
   lastPaintedCellId: number | null;
-  lastTick: number;
   selectedCellId: number | null;
 }

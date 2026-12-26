@@ -4,12 +4,11 @@ import { createSimulationScene, type SimulationScene } from "./simulationScene";
 
 interface SimulationView {
   canvasElement: HTMLCanvasElement;
-  render: () => void;
+  render: SimulationScene["render"];
   setAnimationLoop: (callback: ((time: number, frame?: XRFrame) => void) | null) => void;
   dispose: () => void;
   syncCells: SimulationScene["updateCells"];
   flushCellUpdates: () => void;
-  setAutoRotate: (enabled: boolean) => void;
   setControlsEnabled: (enabled: boolean) => void;
   setHoveredFromClientPoint: (clientX: number, clientY: number) => void;
   clearHoveredCell: () => void;
@@ -17,7 +16,6 @@ interface SimulationView {
   pickCellAtClientPoint: (clientX: number, clientY: number) => number | null;
   getCameraPosition: () => [number, number, number];
   rotateCameraByPixels: (deltaX: number, deltaY: number) => void;
-  setCameraDragging: (isDragging: boolean) => void;
   zoomCameraByDelta: (deltaY: number) => void;
   syncCameraImmediately: () => void;
   getInteractiveCanvasPoint: () => { x: number; y: number; cellId: number } | null;
@@ -30,8 +28,8 @@ class SimulationViewAdapter implements SimulationView {
     this.canvasElement = scene.canvasElement;
   }
 
-  render() {
-    this.scene.render();
+  render(rotationAngle: number) {
+    this.scene.render(rotationAngle);
   }
 
   setAnimationLoop(callback: ((time: number, frame?: XRFrame) => void) | null) {
@@ -48,10 +46,6 @@ class SimulationViewAdapter implements SimulationView {
 
   flushCellUpdates() {
     this.scene.flushCellUpdates();
-  }
-
-  setAutoRotate(enabled: boolean) {
-    this.scene.setAutoRotate(enabled);
   }
 
   setControlsEnabled(enabled: boolean) {
@@ -82,10 +76,6 @@ class SimulationViewAdapter implements SimulationView {
     this.scene.rotateCameraByPixels(deltaX, deltaY);
   }
 
-  setCameraDragging(isDragging: boolean) {
-    this.scene.setCameraDragging(isDragging);
-  }
-
   zoomCameraByDelta(deltaY: number) {
     this.scene.zoomCameraByDelta(deltaY);
   }
@@ -105,7 +95,8 @@ class SimulationViewAdapter implements SimulationView {
 export function createSimulationView(
   mount: HTMLElement,
   meshData: GoldbergMeshData,
-  cells: Cell[]
+  cells: Cell[],
+  windAngle: number
 ): SimulationView {
-  return new SimulationViewAdapter(createSimulationScene(mount, meshData, cells));
+  return new SimulationViewAdapter(createSimulationScene(mount, meshData, cells, windAngle));
 }

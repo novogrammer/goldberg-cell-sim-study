@@ -16,6 +16,9 @@ export interface Cell {
   cloudCover: number;
   nextCloudCover: number;
   rainfall: number;
+  // 直近の1ステップで隣接セルへ移動した地表水の体積。土壌内の拡散は含まない。
+  surfaceOutflow: { targetId: number; volume: number } | null;
+  waterVolume: number;
   moisture: number;
   nextMoisture: number;
   vegetation: number;
@@ -27,32 +30,25 @@ export interface SimulationRuleConfig {
   vaporSaturation: number;
   altitudeSaturationDrop: number;
   nightEvaporationRatio: number;
+  nightTranspirationRatio: number;
   condensationRate: number;
   cloudEvaporationRate: number;
   rainThreshold: number;
   rainRate: number;
-  waterSourceStrength: number;
   moistureSpread: number;
   moistureDecay: number;
   moistureRetentionFromGeology: number;
   vegetationMoistureConsumption: number;
-  vegetationGrowthFromMoisture: number;
+  dailyVegetationGrowth: number;
   idealMoistureForGrowth: number;
   moistureGrowthTolerance: number;
   fertilityThresholdRelief: number;
-  neighborVegetationInfluence: number;
+  neighborSeedSupply: number;
   fertilityInfluence: number;
   geologyMoistureSupport: number;
   soilGrowthSupport: number;
-  fertilityRecoveryFromVegetation: number;
-  fertilityErosionFromDryness: number;
-  fertilityLeachingFromWetness: number;
-  fertilityWaterloggingFromAdjacency: number;
-  fertilityBaseRecovery: number;
-  baselineVegetationDecay: number;
-  dryVegetationDecay: number;
-  growthCap: number;
-  selfLimitingFactor: number;
+  dailyBaselineMortality: number;
+  dailyWaterStressMortality: number;
 }
 
 export interface SimulationStepContext {

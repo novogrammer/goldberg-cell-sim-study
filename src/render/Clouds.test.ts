@@ -1,4 +1,4 @@
-import { DirectionalLight, LineSegments, Mesh, PerspectiveCamera, Scene, type WebGPURenderer } from "three/webgpu";
+import { DirectionalLight, LineSegments, Mesh, PerspectiveCamera, Group, type WebGPURenderer } from "three/webgpu";
 import { expect, it, vi } from "vitest";
 import { createGoldbergMesh } from "../sim/goldberg";
 import { Clouds, createCloudSamples, fillCloudDensity, SIZE } from "./Clouds";
@@ -57,12 +57,12 @@ it("同じ雲量でも微雨は透過し、降雨が強いほど雨脚が濃く�
 
 it("近景で雨脚があるときだけ雨粒を描画し、地表の深度を上書きしない", () => {
   const { cells, geometry } = createGoldbergMesh(2);
-  const scene = new Scene();
+  const planet = new Group();
   const sun = new DirectionalLight();
-  const clouds = new Clouds(scene, sun, geometry.faces);
+  const clouds = new Clouds(planet, sun, geometry.faces);
   try {
-    const layer = scene.children.find(object => object instanceof Mesh)!;
-    const drops = scene.children.find(object => object instanceof LineSegments)!;
+    const layer = planet.children.find(object => object instanceof Mesh)!;
+    const drops = planet.children.find(object => object instanceof LineSegments)!;
     clouds.sync(cells, 0);
     clouds.updateDistance(2.4);
     expect(drops.visible).toBe(false);
@@ -90,9 +90,9 @@ it("近景で雨脚があるときだけ雨粒を描画し、地表の深度を�
 
 it("雲と雨脚の表裏だけを描画バッファの半分に縮小し、最接近時は描画しない", () => {
   const { geometry } = createGoldbergMesh(2);
-  const scene = new Scene();
+  const planet = new Group();
   const sun = new DirectionalLight();
-  const clouds = new Clouds(scene, sun, geometry.faces);
+  const clouds = new Clouds(planet, sun, geometry.faces);
   const camera = new PerspectiveCamera();
   const setRenderTarget = vi.fn();
   const render = vi.fn();

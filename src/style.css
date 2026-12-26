@@ -147,8 +147,8 @@ dd { font-variant-numeric: tabular-nums; }
   h1 { font-size: 15px; }
   .brand img { width: 22px; height: 22px; }
   .segments button { min-width: 66px; padding: 0 8px; }
-  .utilities button span, .playback button span { display: none; }
-  .utilities [data-action="rotate"], .playback button[aria-label] { width: 38px; padding: 0; }
+  .playback button span { display: none; }
+  .playback button[aria-label] { width: 38px; padding: 0; }
   .playback { gap: 2px; padding: 5px; }
   .playback [data-action="toggle"] { width: 62px; }
   .playback label { padding: 0 7px; gap: 4px; font-size: 12px; }

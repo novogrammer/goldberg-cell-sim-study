@@ -20,9 +20,11 @@ function createCell(overrides: Partial<Cell>): Cell {
     cloudCover: 0,
     nextCloudCover: 0,
     rainfall: 0,
+    surfaceOutflow: null,
     waterVapor: 0,
     nextWaterVapor: 0,
     moisture: 0.5,
+    waterVolume: 0.005,
     nextMoisture: 0.5,
     vegetation: 0.5,
     nextVegetation: 0.5,
@@ -31,6 +33,25 @@ function createCell(overrides: Partial<Cell>): Cell {
 }
 
 describe("planetEditor", () => {
+  it("塗り替えたセルを出入りする流れだけを消す", () => {
+    const cells = [2, 0, 3, null].map((targetId, id) => createCell({
+      id, surfaceOutflow: targetId === null ? null : { targetId, volume: 0.001 }
+    }));
+    const next = setCellTerrainKind(cells, 0, "water");
+    expect(next[0].surfaceOutflow).toBeNull();
+    expect(next[1].surfaceOutflow).toBeNull();
+    expect(next[2]).toBe(cells[2]);
+    expect(cells[1].surfaceOutflow?.targetId).toBe(0);
+  });
+
+  it.each(["land", "water"] as const)("同じ地形を含め %s に塗ると全栄養を土壌へ戻す", kind => {
+    const cell = createCell({ fertility: 0.25, baseFertility: 0.3 });
+    const painted = setCellTerrainKind([cell], 0, kind)[0];
+    expect(painted.fertility).toBe(cell.geology);
+    expect(painted.baseFertility).toBe(cell.baseFertility);
+    expect(setCellTerrainKind([painted], 0, kind)[0].fertility).toBe(cell.geology);
+  });
+
   it("地形を塗り替えても雲量を維持する", () => {
     const lake = setCellTerrainKind([createCell({ cloudCover: 0.7 })], 0, "water");
     expect(lake[0].cloudCover).toBe(0.7);
@@ -41,6 +62,7 @@ describe("planetEditor", () => {
     const peak = [createCell({ elevation: 0.9 })];
     expect(setCellTerrainKind(peak, 0, "land")[0].elevation).toBe(0.9);
     const lake = setCellTerrainKind(peak, 0, "water");
+    expect(lake[0].waterVolume).toBeCloseTo(0.11, 12);
     expect(lake[0].elevation).toBeLessThan(0.3);
     expect(setCellTerrainKind(lake, 0, "land")[0].elevation).toBeGreaterThan(0.3);
   });
@@ -65,6 +87,7 @@ describe("planetEditor", () => {
 
     const nextCells = setCellTerrainKind(cells, 0, "land");
     expect(nextCells[0].terrainKind).toBe("land");
+    expect(nextCells[0].waterVolume).toBe(0);
     expect(nextCells[0].moisture).toBe(0);
     expect(nextCells[0].vegetation).toBe(0);
   });

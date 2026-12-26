@@ -9,6 +9,7 @@ import {
   Vector3
 } from "three/webgpu";
 
+import type { RiverPaths } from "./RiverPaths";
 import type { PlanetSurface } from "./PlanetSurface";
 import type { Cell, CellFaceGeometry } from "../types";
 
@@ -114,7 +115,7 @@ interface VegetationSizeMetrics {
 }
 
 export function getVegetationIndicatorState(cell: Cell): VegetationIndicatorState {
-  if (cell.terrainKind === "water" || cell.vegetation < MIN_VEGETATION_THRESHOLD) {
+  if (cell.vegetation < MIN_VEGETATION_THRESHOLD) {
     return {
       visibleTreeCount: 0,
       heightScale: 0,
@@ -260,7 +261,8 @@ export function syncPackedVegetationInstances(
   cells: Cell[],
   getLayout: (cellId: number) => CellVegetationLayout | undefined,
   surface: Pick<PlanetSurface, "vegetationRadius">,
-  weedParams?: InstancedBufferAttribute
+  weedParams?: InstancedBufferAttribute,
+  rivers?: Pick<RiverPaths, "bankDistance">
 ) {
   let treePackedIndex = 0;
   let weedPackedIndex = 0;
@@ -289,16 +291,19 @@ export function syncPackedVegetationInstances(
         continue;
       }
 
+      const distance = rivers?.bankDistance(cell.id, layout.slots[index].direction) ?? Infinity;
+      const growth = MathUtils.smoothstep(distance / layout.sizeUnit, 0.07, 0.32);
+      if (growth === 0) continue;
       const tree = layout.trees[index];
-      // 森同士は樹冠をつなぎ、草原側は低く、湖岸側はさらに小さくする。
+      // 隣の樹冠が密な方向へ広げ、疎な方向では低くする。
       let edge = 0;
       for (const { cellId, weight } of tree.influences) {
         const neighbor = cells[cellId];
-        edge += weight * (neighbor.terrainKind === "water" ? -1 : canopyDensity(neighbor.vegetation) - 0.5);
+        edge += weight * (canopyDensity(neighbor.vegetation) - 0.5);
       }
       const height = treeBaseHeight * state.heightScale * (1 - index * 0.08) * (1 + 0.42 * edge);
       const radius = treeBaseRadius * state.radiusScale * (1 - index * 0.035) * (1 + 0.6 * edge);
-      tempScale.set(radius, height, radius).multiply(tree.scale);
+      tempScale.set(radius, height, radius).multiply(tree.scale).multiplyScalar(growth);
       individualTint.copy(treeTint).multiply(tree.tint);
 
       setInstanceTransform(
@@ -326,8 +331,12 @@ export function syncPackedVegetationInstances(
       MathUtils.smoothstep(cell.moisture, 0.08, 0.24);
     const radius = weedBaseRadius * state.radiusScale;
     for (let index = 0; index < visibleWeedCount; index++) {
+      const slot = TREE_INSTANCE_COUNT + index;
+      const distance = rivers?.bankDistance(cell.id, layout.slots[slot].direction) ?? Infinity;
+      const growth = MathUtils.smoothstep(distance / layout.sizeUnit, 0, 0.14);
+      if (growth === 0) continue;
       const grass = layout.grass[index];
-      tempScale.set(radius, weedBaseHeight * state.heightScale * grass.height, radius);
+      tempScale.set(radius, weedBaseHeight * state.heightScale * grass.height, radius).multiplyScalar(growth);
       grassTint.copy(state.tint).multiplyScalar(grass.brightness);
 
       setInstanceTransform(
@@ -336,7 +345,7 @@ export function syncPackedVegetationInstances(
         layout,
         tempScale,
         grassTint,
-        TREE_INSTANCE_COUNT + index,
+        slot,
         cell.id,
         surface
       );

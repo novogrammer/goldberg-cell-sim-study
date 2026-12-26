@@ -17,7 +17,6 @@ function createElements() {
   }, {
     isPaintMode: false,
     isPlaying: true,
-    autoRotate: false,
     speed: 6,
     brushTerrainKind: "land",
     selectedCellSummary: null
@@ -33,7 +32,6 @@ function createHandlers(): AppEventHandlers {
     onSetMode: vi.fn((mode) => {
       isPaintMode = mode === "paint";
     }),
-    onToggleAutoRotate: vi.fn(),
     onStep: vi.fn(),
     onRandomize: vi.fn(),
     onSetBrush: vi.fn(),
@@ -46,7 +44,6 @@ function createHandlers(): AppEventHandlers {
     onDeselect: vi.fn(),
     onCanvasSelect: vi.fn(),
     onCanvasRotate: vi.fn(),
-    onCanvasCameraDragChange: vi.fn(),
     onCanvasZoom: vi.fn()
   };
 }
@@ -99,7 +96,6 @@ describe("bindAppEvents", () => {
     elements.toggleButton.click();
     elements.viewModeButton.click();
     elements.paintModeButton.click();
-    elements.rotateButton.click();
     elements.stepButton.click();
     elements.randomizeButton.click();
     elements.landButton.click();
@@ -111,7 +107,6 @@ describe("bindAppEvents", () => {
     expect(handlers.onTogglePlay).toHaveBeenCalledTimes(1);
     expect(handlers.onSetMode).toHaveBeenNthCalledWith(1, "view");
     expect(handlers.onSetMode).toHaveBeenNthCalledWith(2, "paint");
-    expect(handlers.onToggleAutoRotate).toHaveBeenCalledTimes(1);
     expect(handlers.onStep).toHaveBeenCalledTimes(1);
     expect(handlers.onRandomize).toHaveBeenCalledTimes(1);
     expect(handlers.onSetBrush).toHaveBeenNthCalledWith(1, "land");
@@ -170,8 +165,6 @@ describe("bindAppEvents", () => {
     canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 120 }));
 
     expect(handlers.onCanvasRotate).toHaveBeenCalledWith(7, 5);
-    expect(handlers.onCanvasCameraDragChange).toHaveBeenNthCalledWith(1, true);
-    expect(handlers.onCanvasCameraDragChange).toHaveBeenNthCalledWith(2, false);
     expect(handlers.onCanvasZoom).toHaveBeenCalledWith(120);
     expect(handlers.onCanvasSelect).not.toHaveBeenCalled();
 

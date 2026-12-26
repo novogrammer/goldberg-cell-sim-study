@@ -4,9 +4,9 @@ import {
   Group,
   PCFShadowMap,
   PerspectiveCamera,
-  Raycaster,
   Scene,
   Vector2,
+  Vector3,
   WebGPURenderer
 } from "three/webgpu";
 import { Inspector } from "three/addons/inspector/Inspector.js";
@@ -16,6 +16,7 @@ import { Atmosphere } from "./atmosphere";
 import { Clouds } from "./Clouds";
 import { GoldbergCameraControls } from "./GoldbergCameraControls";
 import { createSurfaceNoise } from "./surfaceNoise";
+import { RiverPaths } from "./RiverPaths";
 import { PlanetSurface } from "./PlanetSurface";
 import {
   createCellVegetationLayout,
@@ -29,15 +30,13 @@ type AnimationLoopCallback = ((time: number, frame?: XRFrame) => void) | null;
 
 export interface SimulationScene {
   readonly canvasElement: HTMLCanvasElement;
-  render: () => void;
+  render: (rotationAngle: number) => void;
   setAnimationLoop: (callback: AnimationLoopCallback) => void;
   updateCells: (cells: Cell[], windAngle: number, timing?: "immediate" | "staged") => void;
   flushCellUpdates: () => void;
-  setAutoRotate: (enabled: boolean) => void;
   setControlsEnabled: (enabled: boolean) => void;
   getCameraPosition: () => [number, number, number];
   rotateCameraByPixels: (deltaX: number, deltaY: number) => void;
-  setCameraDragging: (isDragging: boolean) => void;
   zoomCameraByDelta: (deltaY: number) => void;
   syncCameraImmediately: () => void;
   pickCellAtClientPoint: (clientX: number, clientY: number) => number | null;
@@ -56,7 +55,8 @@ class SimulationSceneController implements SimulationScene {
   private readonly clouds: Clouds;
   private readonly mount: HTMLElement;
   private readonly pointer = new Vector2();
-  private readonly raycaster = new Raycaster();
+  private readonly cameraWorldPosition = new Vector3();
+  private readonly planet = new Group();
   private readonly renderer: WebGPURenderer;
   private readonly resizeObserver: ResizeObserver;
   private readonly scene = new Scene();
@@ -64,23 +64,26 @@ class SimulationSceneController implements SimulationScene {
   private readonly selectionOverlay: SurfaceSelectionOverlay;
   private readonly surfaceNoise = createSurfaceNoise();
   private readonly surface: PlanetSurface;
+  private readonly rivers: RiverPaths;
   private readonly vegetationInstances: VegetationInstances;
   private pending: {
     cells: Cell[];
     windAngle: number;
-    phase: "simulation" | "surface" | "vegetation" | "clouds";
+    phase: "simulation" | "surface" | "rivers" | "vegetation" | "clouds";
   } | null = null;
   private lastRenderTimestamp = performance.now();
 
   constructor(
     mount: HTMLElement,
     meshData: GoldbergMeshData,
-    cells: Cell[]
+    cells: Cell[],
+    windAngle: number
   ) {
     this.mount = mount;
 
     this.camera = new PerspectiveCamera(45, 1, 0.1, 100);
-    this.camera.position.set(0, 0, 4.4);
+    this.planet.name = "PlanetGroup";
+    this.scene.add(this.planet);
 
     this.renderer = new WebGPURenderer({
       antialias: true,
@@ -95,7 +98,7 @@ class SimulationSceneController implements SimulationScene {
     mount.appendChild(this.canvasElement);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(mount);
-    this.controls = new GoldbergCameraControls(this.camera);
+    this.controls = new GoldbergCameraControls(this.camera, this.planet);
 
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
@@ -117,12 +120,10 @@ class SimulationSceneController implements SimulationScene {
     const ambient = new AmbientLight("#ffffff", 0.35);
     this.scene.add(this.sun, ambient);
     this.atmosphere = new Atmosphere(this.scene, this.sun);
-    this.clouds = new Clouds(this.scene, this.sun, meshData.geometry.faces);
-
-    const group = new Group();
-    this.scene.add(group);
+    this.clouds = new Clouds(this.planet, this.sun, meshData.geometry.faces);
 
     this.surface = new PlanetSurface(meshData, this.surfaceNoise);
+    this.rivers = new RiverPaths(meshData.geometry.faces, this.surface, this.surfaceNoise);
     this.vegetationInstances = new VegetationInstances(meshData.geometry.faces.length, this.surfaceNoise);
     this.surface.landMesh.castShadow = true;
     this.surface.landMesh.receiveShadow = true;
@@ -132,9 +133,10 @@ class SimulationSceneController implements SimulationScene {
     this.vegetationInstances.weedMesh.castShadow = true;
     this.vegetationInstances.weedMesh.receiveShadow = true;
     this.selectionOverlay = new SurfaceSelectionOverlay(this.surface);
-    group.add(
+    this.planet.add(
       this.surface.landMesh,
       this.surface.waterMesh,
+      this.rivers.mesh,
       this.vegetationInstances.treeMesh,
       this.vegetationInstances.weedMesh,
       this.selectionOverlay.hoverMesh,
@@ -145,7 +147,7 @@ class SimulationSceneController implements SimulationScene {
       const neighbors = cell.neighbors.map(id => meshData.geometry.faces[id]);
       this.layouts.push(createCellVegetationLayout(face, cell, neighbors));
     }
-    this.updateCells(cells, 0);
+    this.updateCells(cells, windAngle);
     this.resize();
   }
 
@@ -164,14 +166,17 @@ class SimulationSceneController implements SimulationScene {
     this.camera.updateProjectionMatrix();
   }
 
-  render() {
+  render(rotationAngle: number) {
+    this.planet.rotation.y = rotationAngle;
     const now = performance.now();
     const deltaSeconds = Math.min(0.05, (now - this.lastRenderTimestamp) / 1000);
     this.lastRenderTimestamp = now;
     this.controls.update(deltaSeconds);
     this.advanceCellUpdate();
-    this.clouds.updateDistance(this.camera.position.length());
-    this.atmosphere.update(this.renderer, this.camera.position);
+    // 雲の別パスでも親の回転を含む最新のカメラ行列を使う。
+    this.camera.getWorldPosition(this.cameraWorldPosition);
+    this.clouds.updateDistance(this.cameraWorldPosition.length());
+    this.atmosphere.update(this.renderer, this.cameraWorldPosition);
     this.clouds.renderHalfResolution(this.renderer, this.camera);
     this.renderer.render(this.scene, this.camera);
   }
@@ -201,10 +206,14 @@ class SimulationSceneController implements SimulationScene {
         break;
       case "surface":
         if (this.surface.sync(update.cells)) this.selectionOverlay.update();
+        update.phase = "rivers";
+        break;
+      case "rivers":
+        this.rivers.sync(update.cells);
         update.phase = "vegetation";
         break;
       case "vegetation":
-        this.vegetationInstances.sync(update.cells, id => this.layouts[id], this.surface);
+        this.vegetationInstances.sync(update.cells, id => this.layouts[id], this.surface, this.rivers);
         update.phase = "clouds";
         break;
       case "clouds":
@@ -212,10 +221,6 @@ class SimulationSceneController implements SimulationScene {
         this.pending = null;
         break;
     }
-  }
-
-  setAutoRotate(enabled: boolean) {
-    this.controls.setAutoRotate(enabled);
   }
 
   setControlsEnabled(enabled: boolean) {
@@ -228,10 +233,6 @@ class SimulationSceneController implements SimulationScene {
 
   rotateCameraByPixels(deltaX: number, deltaY: number) {
     this.controls.rotateByPointerDelta(deltaX, deltaY);
-  }
-
-  setCameraDragging(isDragging: boolean) {
-    this.controls.setDragging(isDragging);
   }
 
   zoomCameraByDelta(deltaY: number) {
@@ -250,9 +251,7 @@ class SimulationSceneController implements SimulationScene {
 
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-    this.camera.updateMatrixWorld();
-    this.raycaster.setFromCamera(this.pointer, this.camera);
-    return this.surface.pickCell(this.raycaster.ray);
+    return this.surface.pickCell(this.controls.getPlanetRay(this.pointer));
   }
 
   setHoveredCell(cellId: number | null) {
@@ -265,6 +264,7 @@ class SimulationSceneController implements SimulationScene {
 
   dispose() {
     this.resizeObserver.disconnect();
+    this.rivers.dispose();
     this.surface.dispose();
     this.clouds.dispose();
     this.atmosphere.dispose();
@@ -281,7 +281,8 @@ class SimulationSceneController implements SimulationScene {
 export function createSimulationScene(
   mount: HTMLElement,
   meshData: GoldbergMeshData,
-  cells: Cell[]
+  cells: Cell[],
+  windAngle = 0
 ): SimulationScene {
-  return new SimulationSceneController(mount, meshData, cells);
+  return new SimulationSceneController(mount, meshData, cells, windAngle);
 }

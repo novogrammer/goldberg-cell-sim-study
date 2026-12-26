@@ -2,7 +2,7 @@ import { DoubleSide, MeshStandardNodeMaterial, type Data3DTexture, type Node } f
 import {
   atan,
   attribute,
-  normalWorldGeometry,
+  normalLocal,
   positionGeometry,
   positionLocal,
   referenceAttribute,
@@ -45,7 +45,7 @@ export function createTreeMaterial(noiseTexture: Data3DTexture) {
   const detail = smoothstep(0.45, 1.6, leafPosition.fwidth().length()).oneMinus();
   const strength = attribute("leafMask", "float").mul(detail).mul(0.85);
   const noise = sampleSurfaceNoise(noiseTexture, leafPosition).rgb;
-  const normal = normalWorldGeometry.add(noise.mul(strength));
+  const normal = normalLocal.normalize().add(noise.mul(strength));
   material.normalNode = transformNormalToView(normal).normalize();
   return material;
 }

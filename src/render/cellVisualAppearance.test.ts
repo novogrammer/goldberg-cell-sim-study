@@ -20,9 +20,11 @@ function createCell(overrides: Partial<Cell> = {}): Cell {
     cloudCover: 0,
     nextCloudCover: 0,
     rainfall: 0,
+    surfaceOutflow: null,
     waterVapor: 0,
     nextWaterVapor: 0,
     moisture: 0,
+    waterVolume: 0,
     nextMoisture: 0,
     vegetation: 0.5,
     nextVegetation: 0.5,
@@ -38,9 +40,9 @@ describe("cellVisualAppearance", () => {
     expect(wetColor.b).toBeGreaterThan(dryColor.b);
   });
 
-  it("water セルの色は固定する", () => {
+  it("水底も同じ地表色を使う", () => {
     const waterColor = colorForCell(createCell({ terrainKind: "water", moisture: 1 }));
 
-    expect(waterColor.getHexString()).toBe("1d5ca8");
+    expect(waterColor).toEqual(colorForCell(createCell({ terrainKind: "land", moisture: 1 })));
   });
 });
