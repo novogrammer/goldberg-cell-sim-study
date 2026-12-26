@@ -1,19 +1,29 @@
 export const DEFAULT_STEPS_PER_SECOND = 12;
 // 標準速度で 1 周 30 秒。
 export const STEPS_PER_ROTATION = 360;
+const STEPS_PER_YEAR = 12 * STEPS_PER_ROTATION;
+const ORBIT_RADIANS_PER_STEP = 2 * Math.PI / STEPS_PER_YEAR;
 const RADIANS_PER_STEP = 2 * Math.PI / STEPS_PER_ROTATION;
 
 export class SimulationClock {
   private lastFrame: number | null = null;
-  private stepInRotation = 0;
+  private stepInYear = 0;
   private fraction = 0;
 
   get stepRotationAngle() {
-    return this.stepInRotation * RADIANS_PER_STEP;
+    return (this.stepInYear % STEPS_PER_ROTATION) * RADIANS_PER_STEP;
   }
 
   get rotationAngle() {
     return this.stepRotationAngle + this.fraction * RADIANS_PER_STEP;
+  }
+
+  get stepOrbitAngle() {
+    return this.stepInYear * ORBIT_RADIANS_PER_STEP;
+  }
+
+  get orbitAngle() {
+    return (this.stepInYear + this.fraction) * ORBIT_RADIANS_PER_STEP;
   }
 
   // 自動更新は遅延時も 1 フレームに 1 回まで。端数は描画と次の更新に使う。
@@ -29,7 +39,7 @@ export class SimulationClock {
   }
 
   step() {
-    this.stepInRotation = (this.stepInRotation + 1) % STEPS_PER_ROTATION;
+    this.stepInYear = (this.stepInYear + 1) % STEPS_PER_YEAR;
   }
 
   pause() {
@@ -38,7 +48,7 @@ export class SimulationClock {
 
   reset() {
     this.lastFrame = null;
-    this.stepInRotation = 0;
+    this.stepInYear = 0;
     this.fraction = 0;
   }
 }

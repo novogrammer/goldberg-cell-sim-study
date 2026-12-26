@@ -107,7 +107,8 @@ class AppController {
     this.windAngle = (this.windAngle + DEFAULT_RULE_CONFIG.windSpeed) % (2 * Math.PI);
     const next = stepSimulation(this.appState.cells, DEFAULT_RULE_CONFIG, {
       faces: this.meshData.geometry.faces,
-      rotationAngle: this.clock.stepRotationAngle
+      rotationAngle: this.clock.stepRotationAngle,
+      orbitAngle: this.clock.stepOrbitAngle
     });
     this.syncScene(next, timing);
   }
@@ -262,7 +263,7 @@ class AppController {
     }
 
     if (this.stroke) this.updateHold();
-    this.view.render(this.clock.rotationAngle);
+    this.view.render(this.clock.rotationAngle, this.clock.orbitAngle);
   }
 }
 

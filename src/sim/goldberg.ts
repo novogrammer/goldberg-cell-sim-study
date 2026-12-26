@@ -375,18 +375,29 @@ export const SEA_LEVEL = 0.3;
 export function initialWaterVolume(area: number, elevation: number, moisture: number) {
   return area * (SOIL_RETENTION * moisture + Math.max(0, SEA_LEVEL - elevation));
 }
-export const SUN_POSITION = [-4, 5, 4.5] as const;
-const SUN_DIRECTION = new Vector3(...SUN_POSITION).normalize();
+export const SUN_POSITION = [-4, 0, 4.5] as const;
+const SUN_DISTANCE = Math.hypot(...SUN_POSITION);
+const SIN_AXIAL_TILT = Math.sin(23.4 * Math.PI / 180);
+const sunDirection = new Vector3();
 
-export function updateSunlight(cells: Cell[], faces: readonly CellFaceGeometry[], rotationAngle: number) {
+// 春分を原点に、方位と影用の光源距離を保って赤緯だけを変える。
+export function setSunPosition(target: Vector3, orbitAngle: number) {
+  const y = SIN_AXIAL_TILT * Math.sin(orbitAngle);
+  const horizontal = Math.sqrt(1 - y * y);
+  target.set(SUN_POSITION[0] * horizontal, SUN_DISTANCE * y, SUN_POSITION[2] * horizontal);
+}
+
+export function updateSunlight(cells: Cell[], faces: readonly CellFaceGeometry[], rotationAngle: number, orbitAngle = 0) {
+  setSunPosition(sunDirection, orbitAngle);
+  sunDirection.normalize();
   // 惑星の +Y 自転の逆回転を太陽方向に一度だけ適用する。
   const cos = Math.cos(rotationAngle);
   const sin = Math.sin(rotationAngle);
-  const x = SUN_DIRECTION.x * cos - SUN_DIRECTION.z * sin;
-  const z = SUN_DIRECTION.x * sin + SUN_DIRECTION.z * cos;
+  const x = sunDirection.x * cos - sunDirection.z * sin;
+  const z = sunDirection.x * sin + sunDirection.z * cos;
   for (const cell of cells) {
     const normal = faces[cell.id].normal;
-    cell.sunlight = clamp01(normal[0] * x + normal[1] * SUN_DIRECTION.y + normal[2] * z);
+    cell.sunlight = clamp01(normal[0] * x + normal[1] * sunDirection.y + normal[2] * z);
   }
 }
 

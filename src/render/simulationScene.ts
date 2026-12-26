@@ -11,7 +11,7 @@ import {
 } from "three/webgpu";
 import { Inspector } from "three/addons/inspector/Inspector.js";
 
-import { SUN_POSITION } from "../sim/goldberg";
+import { setSunPosition } from "../sim/goldberg";
 import { Atmosphere } from "./atmosphere";
 import { Clouds } from "./Clouds";
 import { GoldbergCameraControls } from "./GoldbergCameraControls";
@@ -30,7 +30,7 @@ type AnimationLoopCallback = ((time: number, frame?: XRFrame) => void) | null;
 
 export interface SimulationScene {
   readonly canvasElement: HTMLCanvasElement;
-  render: (rotationAngle: number) => void;
+  render: (rotationAngle: number, orbitAngle: number) => void;
   setAnimationLoop: (callback: AnimationLoopCallback) => void;
   updateCells: (cells: Cell[], windAngle: number, timing?: "immediate" | "staged") => void;
   flushCellUpdates: () => void;
@@ -102,7 +102,7 @@ class SimulationSceneController implements SimulationScene {
 
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
-    this.sun.position.set(...SUN_POSITION);
+    setSunPosition(this.sun.position, 0);
     this.sun.castShadow = true;
     const shadow = this.sun.shadow;
     shadow.mapSize.set(2048, 2048);
@@ -122,7 +122,7 @@ class SimulationSceneController implements SimulationScene {
     this.atmosphere = new Atmosphere(this.scene, this.sun);
     this.clouds = new Clouds(this.planet, this.sun, meshData.geometry.faces);
 
-    this.surface = new PlanetSurface(meshData, this.surfaceNoise);
+    this.surface = new PlanetSurface(meshData, this.surfaceNoise, this.sun.position);
     this.rivers = new RiverPaths(meshData.geometry.faces, this.surface, this.surfaceNoise);
     this.vegetationInstances = new VegetationInstances(meshData.geometry.faces.length, this.surfaceNoise);
     this.surface.landMesh.castShadow = true;
@@ -166,7 +166,8 @@ class SimulationSceneController implements SimulationScene {
     this.camera.updateProjectionMatrix();
   }
 
-  render(rotationAngle: number) {
+  render(rotationAngle: number, orbitAngle: number) {
+    setSunPosition(this.sun.position, orbitAngle);
     this.planet.rotation.y = rotationAngle;
     const now = performance.now();
     const deltaSeconds = Math.min(0.05, (now - this.lastRenderTimestamp) / 1000);

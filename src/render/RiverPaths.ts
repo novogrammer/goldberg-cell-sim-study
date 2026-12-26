@@ -72,7 +72,7 @@ export class RiverPaths {
     private readonly surface: PlanetSurface,
     noise: Data3DTexture
   ) {
-    this.mesh = new Mesh(new BufferGeometry(), createWaterSurfaceMaterial(noise));
+    this.mesh = new Mesh(new BufferGeometry(), createWaterSurfaceMaterial(surface.sunPosition, noise));
     this.paths = faces.map(face => ({
       hub: new Vector3(...face.normal)
         .addScaledVector(new Vector3(...face.tangent), face.inradius * 0.18 * jitter(2 * face.cellId))

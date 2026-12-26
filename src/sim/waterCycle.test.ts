@@ -113,7 +113,7 @@ it("風・蒸発・蒸散・降雨・地表流を含めて全球の総水量を�
   for (let i = 0; i < 360; i++) {
     clock.step();
     cells = stepSimulation(cells, DEFAULT_RULE_CONFIG, {
-      faces: mesh.geometry.faces, rotationAngle: clock.stepRotationAngle
+      faces: mesh.geometry.faces, rotationAngle: clock.stepRotationAngle, orbitAngle: clock.stepOrbitAngle
     });
     expect(cells.every(c => c.waterVolume >= 0 && c.waterVapor === c.nextWaterVapor &&
       [c.waterVapor, c.moisture, c.cloudCover].every(v => v >= 0 && v <= 1))).toBe(true);

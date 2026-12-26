@@ -8,6 +8,7 @@ import {
   positionWorld, positionWorldDirection, texture, uniform, uv, vec2, vec3, vec4
 } from "three/tsl";
 import { SURFACE_RADIUS } from "./PlanetSurface";
+import { createStarTexture, starlight } from "./stars";
 
 const ATMOSPHERE_HEIGHT = 0.35;
 const OUTER_RADIUS = SURFACE_RADIUS * (1 + ATMOSPHERE_HEIGHT);
@@ -21,6 +22,25 @@ const LUT_WIDTH = 256;
 const LUT_HEIGHT = 64;
 // 地平線の背景や海底までの視線には基準半径より内側の点も含まれる。
 const INNER_RADIUS = SURFACE_RADIUS * 0.9;
+
+// 視直径 1.5 度。単位方向どうしの弦長で測ると、小さな角度でも精度を保てる。
+const SUN_RADIUS = MathUtils.degToRad(0.75);
+const SUN_CHORD = 2 * Math.sin(SUN_RADIUS / 2);
+
+function solarDisc(ray: Node<"vec3">, toSun: Node<"vec3">) {
+  const radius = ray.sub(toSun).length().div(SUN_CHORD).toConst();
+  const edge = radius.fwidth().mul(0.5).max(0.0001).toConst();
+  const disc = radius.sub(1).smoothstep(edge.negate(), edge).oneMinus();
+  const core = mix(vec3(1.7, 1.5, 1.18), vec3(1.2, 0.91, 0.58), radius.mul(radius).clamp());
+
+  // 円盤の遮蔽は地形の深度に任せ、周囲の光芒は惑星の背後に入るときに弱める。
+  const impact = cameraPosition.cross(toSun).length();
+  const width = cameraPosition.length().mul(SUN_CHORD);
+  const visibility = impact.sub(SURFACE_RADIUS).smoothstep(width.negate(), width);
+  const outside = radius.sub(1).max(0);
+  const glow = outside.mul(-1.6).exp().mul(0.42).add(outside.mul(-0.32).exp().mul(0.09));
+  return core.mul(disc).add(vec3(1, 0.59, 0.24).mul(glow).mul(visibility));
+}
 
 // 横軸は太陽天頂角の余弦、縦軸は惑星中心からの距離。従来と同じ中点 3 点で積分する。
 export function createSunTransmittanceLut() {
@@ -119,6 +139,7 @@ function integrateView(lut: DataTexture, view: Node<"vec2">) {
 }
 
 export class Atmosphere {
+  private readonly stars = createStarTexture();
   private readonly sunLut = createSunTransmittanceLut();
   // x はカメラ距離、y は惑星中心から見たカメラと太陽の方向の内積。
   private readonly view = uniform(new Vector2());
@@ -158,7 +179,11 @@ export class Atmosphere {
       return result;
     }
 
-    scene.backgroundNode = Fn(() => scatter(positionWorldDirection, color("#06131f").rgb))();
+    scene.backgroundNode = Fn(() => {
+      const ray = positionWorldDirection;
+      const sky = color("#06131f").rgb.add(starlight(this.stars, ray)).add(solarDisc(ray, toSun)).toConst();
+      return scatter(ray, sky);
+    })();
     scene.fogNode = Fn(() => {
       const view = positionWorld.sub(cameraPosition);
       return vec4(scatter(view.normalize(), output.rgb, view.length()), output.a);
@@ -184,6 +209,7 @@ export class Atmosphere {
   dispose() {
     this.target.dispose();
     this.material.dispose();
+    this.stars.dispose();
     this.sunLut.dispose();
   }
 }

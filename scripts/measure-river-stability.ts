@@ -108,7 +108,7 @@ for (const seed of [0.5, 1, 42, 123, 789]) {
   ];
   for (let t = 1; t <= 30 * rotation; t++) {
     clock.step();
-    state = stepSimulation(state, undefined, { faces: geometry.faces, rotationAngle: clock.stepRotationAngle });
+    state = stepSimulation(state, undefined, { faces: geometry.faces, rotationAngle: clock.stepRotationAngle, orbitAngle: clock.stepOrbitAngle });
     if (t > 20 * rotation) for (const sample of samples) sample.observe(state);
   }
   for (const sample of samples) sample.report(seed);

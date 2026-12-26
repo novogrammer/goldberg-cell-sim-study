@@ -3,7 +3,7 @@ import {
 } from "three/webgpu";
 
 import { SOIL_RETENTION, surfaceWaterDepth } from "../sim/surfaceWater";
-import { SEA_LEVEL } from "../sim/goldberg";
+import { SEA_LEVEL, SUN_POSITION } from "../sim/goldberg";
 import type { Cell, GoldbergMeshData } from "../types";
 import { colorForCell } from "./cellVisualAppearance";
 import { createLandSurfaceMaterial, createWaterSurfaceMaterial } from "./surfaceCellMaterial";
@@ -46,7 +46,7 @@ export interface SurfaceSamples {
 
 export class PlanetSurface {
   readonly landMesh;
-  readonly waterMesh = new Mesh(new BufferGeometry(), createWaterSurfaceMaterial());
+  readonly waterMesh;
   readonly triangleCells: number[] = [];
   private readonly outlines: number[][] = [];
   private readonly radii: number[][] = [];
@@ -68,7 +68,8 @@ export class PlanetSurface {
   private readonly vertexOffsets: Uint32Array;
   private readonly boundarySources: number[] = [];
 
-  constructor(mesh: GoldbergMeshData, noiseTexture: Data3DTexture) {
+  constructor(mesh: GoldbergMeshData, noiseTexture: Data3DTexture, readonly sunPosition = new Vector3(...SUN_POSITION)) {
+    this.waterMesh = new Mesh(new BufferGeometry(), createWaterSurfaceMaterial(sunPosition));
     this.landMesh = new Mesh(new BufferGeometry(), createLandSurfaceMaterial(noiseTexture));
     const { vertices, faces } = mesh.geometry;
     // 先頭はセル中心、次に共有頂点、最後に細分化で生じた辺の中点を並べる。

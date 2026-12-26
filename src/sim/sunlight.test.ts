@@ -1,6 +1,6 @@
 import { Matrix4, Vector3 } from "three/webgpu";
 import { expect, it } from "vitest";
-import { createGoldbergMesh, SUN_POSITION } from "./goldberg";
+import { createGoldbergMesh, setSunPosition, SUN_POSITION } from "./goldberg";
 import { DEFAULT_RULE_CONFIG, stepSimulation } from "./simulation";
 import { SimulationClock } from "./simulationClock";
 
@@ -10,7 +10,7 @@ it("自転後の全セルの日照がワールド座標の法線と太陽方向�
   const sun = new Vector3(...SUN_POSITION).normalize();
   for (const angle of [Math.PI / 2, Math.PI, 2 * Math.PI]) {
     const rotation = new Matrix4().makeRotationY(angle);
-    const next = stepSimulation(cells, DEFAULT_RULE_CONFIG, { faces, rotationAngle: angle });
+    const next = stepSimulation(cells, DEFAULT_RULE_CONFIG, { faces, rotationAngle: angle, orbitAngle: 0 });
     for (const cell of next) {
       const normal = new Vector3(...faces[cell.id].normal).applyMatrix4(rotation);
       expect(cell.sunlight).toBeCloseTo(Math.max(0, normal.dot(sun)), 12);
@@ -28,7 +28,7 @@ it("日没したステップから夜間の蒸発倍率を使う", () => {
   cell.cloudCover = 0;
   cell.waterVolume = cell.area * 0.1;
   const config = { ...DEFAULT_RULE_CONFIG, windSpeed: 0, vegetationMoistureConsumption: 0 };
-  const next = stepSimulation(cells, config, { faces, rotationAngle: Math.PI / 2 });
+  const next = stepSimulation(cells, config, { faces, rotationAngle: Math.PI / 2, orbitAngle: 0 });
   expect(next[id].sunlight).toBe(0);
   expect(next[id].waterVapor).toBeCloseTo(config.moistureDecay * config.nightEvaporationRatio, 12);
 });
@@ -39,8 +39,34 @@ it("フレームの端数にかかわらず手動と自動で同じステップ�
   auto.advance(0, 6);
   expect(auto.advance(200, 6)).toBe(true);
   manual.step();
+  expect(auto.orbitAngle).toBeCloseTo(1.2 * 2 * Math.PI / 4320, 12);
+  expect(auto.stepOrbitAngle).toBe(manual.orbitAngle);
   expect(auto.rotationAngle).toBeGreaterThan(manual.rotationAngle);
   expect(auto.stepRotationAngle).toBe(manual.rotationAngle);
   for (let i = 1; i < 360; i++) auto.step();
   expect(auto.stepRotationAngle).toBe(0);
+});
+
+it("春分から3日ごとに夏至・秋分・冬至を通り、12日で日照が一巡する", () => {
+  const clock = new SimulationClock();
+  const { cells, geometry: { faces } } = createGoldbergMesh(2);
+  const sun = new Vector3();
+  for (const [quarter, degrees] of [0, 23.4, 0, -23.4, 0].entries()) {
+    if (quarter > 0) for (let i = 0; i < 1080; i++) clock.step();
+    expect(clock.stepRotationAngle).toBe(0);
+    setSunPosition(sun, clock.orbitAngle);
+    expect(sun.length()).toBeCloseTo(Math.hypot(...SUN_POSITION), 12);
+    expect(Math.asin(sun.normalize().y) * 180 / Math.PI).toBeCloseTo(degrees, 10);
+    const next = stepSimulation(cells, DEFAULT_RULE_CONFIG, {
+      faces, rotationAngle: clock.stepRotationAngle, orbitAngle: clock.stepOrbitAngle
+    });
+    for (const cell of next) {
+      const normal = new Vector3(...faces[cell.id].normal);
+      expect(cell.sunlight).toBeCloseTo(Math.max(0, normal.dot(sun)), 12);
+    }
+  }
+  expect(clock.stepOrbitAngle).toBe(0);
+  clock.step();
+  clock.reset();
+  expect(clock.orbitAngle).toBe(0);
 });

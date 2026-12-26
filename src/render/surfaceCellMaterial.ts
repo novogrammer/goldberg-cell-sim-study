@@ -1,4 +1,4 @@
-import { MeshStandardNodeMaterial, type Data3DTexture, type Node } from "three/webgpu";
+import { MeshStandardNodeMaterial, type Data3DTexture, type Node, type Vector3 } from "three/webgpu";
 import {
   attribute,
   color,
@@ -11,10 +11,10 @@ import {
   positionWorld,
   time,
   transformNormalToView,
+  uniform,
   varying,
   vec3
 } from "three/tsl";
-import { SUN_POSITION } from "../sim/goldberg";
 import { sampleSurfaceNoise } from "./surfaceNoise";
 
 const LAND_SURFACE_ROUGHNESS = 0.66;
@@ -81,7 +81,7 @@ function riverRipples(texture: Data3DTexture) {
   };
 }
 
-export function createWaterSurfaceMaterial(riverNoise?: Data3DTexture) {
+export function createWaterSurfaceMaterial(sunPosition: Vector3, riverNoise?: Data3DTexture) {
   const material = new MeshStandardNodeMaterial({
     color: "#ffffff",
     roughness: WATER_SURFACE_ROUGHNESS,
@@ -148,7 +148,7 @@ export function createWaterSurfaceMaterial(riverNoise?: Data3DTexture) {
   // 太陽の鏡面反射は標準材質に任せ、空からの反射だけを Schlick 近似で加える。
   const facing = viewNormal.dot(positionViewDirection).clamp(0, 1);
   const fresnel = facing.oneMinus().pow(5).mul(0.98).add(0.02);
-  const sunHeight = positionWorld.normalize().dot(vec3(...SUN_POSITION).normalize());
+  const sunHeight = positionWorld.normalize().dot(uniform(sunPosition).normalize());
   const daylight = smoothstep(-0.14, 0.35, sunHeight);
   const sky = mix(color(0xf6b281), color(0x80c6f3), smoothstep(-0.02, 0.28, sunHeight));
   const reflection = sky.mul(daylight).mul(fresnel).mul(shore.w).mul(0.55);

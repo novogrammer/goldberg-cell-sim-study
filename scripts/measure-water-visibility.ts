@@ -28,7 +28,7 @@ function measure(seed: number) {
     if (step > 0) {
       clock.step();
       cells = stepSimulation(cells, undefined, {
-        faces: mesh.geometry.faces, rotationAngle: clock.stepRotationAngle
+        faces: mesh.geometry.faces, rotationAngle: clock.stepRotationAngle, orbitAngle: clock.stepOrbitAngle
       });
     }
     for (const { id, waterVolume, area, elevation } of cells) {

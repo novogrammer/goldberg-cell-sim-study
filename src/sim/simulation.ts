@@ -165,12 +165,12 @@ function advect(cells: Cell[], field: Float64Array, windSpeed: number) {
 export function stepSimulation(
   cells: Cell[],
   config: SimulationRuleConfig = DEFAULT_RULE_CONFIG,
-  rotation?: { faces: readonly CellFaceGeometry[]; rotationAngle: number }
+  rotation?: { faces: readonly CellFaceGeometry[]; rotationAngle: number; orbitAngle: number }
 ): Cell[] {
   const context: SimulationStepContext = { config };
 
   const next = cells.map(cell => ({ ...cell }));
-  if (rotation) updateSunlight(next, rotation.faces, rotation.rotationAngle);
+  if (rotation) updateSunlight(next, rotation.faces, rotation.rotationAngle, rotation.orbitAngle);
 
   const water = new SurfaceWater(cells);
   const vapor = Float64Array.from(next, cell => evapotranspire(cell, water, config));

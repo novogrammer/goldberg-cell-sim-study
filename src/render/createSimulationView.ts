@@ -27,8 +27,8 @@ class SimulationViewAdapter implements SimulationView {
     this.canvasElement = scene.canvasElement;
   }
 
-  render(rotationAngle: number) {
-    this.scene.render(rotationAngle);
+  render(rotationAngle: number, orbitAngle: number) {
+    this.scene.render(rotationAngle, orbitAngle);
   }
 
   setAnimationLoop(callback: ((time: number, frame?: XRFrame) => void) | null) {
