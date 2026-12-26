@@ -69,7 +69,7 @@ class SimulationSceneController implements SimulationScene {
   private pending: {
     cells: Cell[];
     windAngle: number;
-    phase: "simulation" | "surface" | "vegetation" | "clouds";
+    phase: "simulation" | "surface" | "rivers" | "vegetation" | "clouds";
   } | null = null;
   private lastRenderTimestamp = performance.now();
 
@@ -205,6 +205,9 @@ class SimulationSceneController implements SimulationScene {
         break;
       case "surface":
         if (this.surface.sync(update.cells)) this.selectionOverlay.update();
+        update.phase = "rivers";
+        break;
+      case "rivers":
         this.rivers.sync(update.cells);
         update.phase = "vegetation";
         break;

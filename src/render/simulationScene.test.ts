@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { createGoldbergMesh } from "../sim/goldberg";
 import { Clouds } from "./Clouds";
 import { PlanetSurface } from "./PlanetSurface";
+import { RiverPaths } from "./RiverPaths";
 import { VegetationInstances } from "./VegetationInstances";
 import { createSimulationScene } from "./simulationScene";
 
@@ -30,6 +31,7 @@ it("自動更新を分散し、停止時は残りを完了、手動更新時は�
   const scene = createSimulationScene(document.createElement("div"), mesh, mesh.cells);
   try {
     const surface = vi.spyOn(PlanetSurface.prototype, "sync");
+    const rivers = vi.spyOn(RiverPaths.prototype, "sync");
     const vegetation = vi.spyOn(VegetationInstances.prototype, "sync");
     const clouds = vi.spyOn(Clouds.prototype, "sync");
 
@@ -38,6 +40,9 @@ it("自動更新を分散し、停止時は残りを完了、手動更新時は�
     expect(surface).not.toHaveBeenCalled();
     scene.render(0);
     expect(surface).toHaveBeenCalledOnce();
+    expect(rivers).not.toHaveBeenCalled();
+    scene.render(0);
+    expect(rivers).toHaveBeenCalledExactlyOnceWith(mesh.cells);
     expect(vegetation).not.toHaveBeenCalled();
     scene.render(0);
     expect(vegetation).toHaveBeenCalledOnce();
@@ -50,14 +55,17 @@ it("自動更新を分散し、停止時は残りを完了、手動更新時は�
     scene.render(0);
     scene.flushCellUpdates();
     expect(surface).toHaveBeenCalledTimes(2);
+    expect(rivers).toHaveBeenCalledTimes(2);
     expect(vegetation).toHaveBeenCalledTimes(2);
     expect(clouds).toHaveBeenLastCalledWith(mesh.cells, 2);
 
     scene.updateCells(mesh.cells, 3, "staged");
     scene.render(0);
     scene.updateCells(mesh.cells, 4, "staged");
+    expect(rivers).toHaveBeenCalledTimes(3);
     expect(clouds).toHaveBeenLastCalledWith(mesh.cells, 3);
     scene.updateCells(mesh.cells, 0);
+    expect(rivers).toHaveBeenCalledTimes(4);
     expect(clouds).toHaveBeenLastCalledWith(mesh.cells, 0);
     scene.flushCellUpdates();
     expect(clouds).toHaveBeenCalledTimes(4);
