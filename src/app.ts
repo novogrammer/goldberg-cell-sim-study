@@ -1,12 +1,12 @@
 import "./style.css";
 
 import type { AppState } from "./appState";
-import { paintAtPickedPoint, toggleSelectedCell } from "./editor/planetEditor";
+import { editElevation, toggleSelectedCell } from "./editor/planetEditor";
 import { createSimulationView } from "./render/createSimulationView";
 import { createGoldbergMesh, randomizeCellState } from "./sim/goldberg";
 import { DEFAULT_RULE_CONFIG, stepSimulation } from "./sim/simulation";
 import { DEFAULT_STEPS_PER_SECOND, SimulationClock } from "./sim/simulationClock";
-import type { Cell, GoldbergMeshData } from "./types";
+import type { ElevationBrush, GoldbergMeshData } from "./types";
 import { bindAppEvents } from "./ui/bindAppEvents";
 import { buildSelectedCellSummary } from "./ui/buildSelectedCellSummary";
 import { createAppLayout } from "./ui/createAppLayout";
@@ -21,10 +21,9 @@ declare global {
       zoomCameraByDelta: (deltaY: number) => void;
       getInteractiveCanvasPoint: () => { x: number; y: number; cellId: number } | null;
       setPaintMode: (enabled: boolean) => void;
-      setBrushTerrainKind: (terrainKind: Cell["terrainKind"]) => void;
+      setBrush: (brush: ElevationBrush) => void;
       paintStroke: (points: Array<{ x: number; y: number }>) => void;
       getSelectedCellSummary: () => ReturnType<typeof buildSelectedCellSummary>;
-      getCellTerrainKind: (cellId: number) => Cell["terrainKind"] | null;
     };
   }
 }
@@ -36,6 +35,7 @@ class AppController {
   private readonly meshData: GoldbergMeshData;
   private readonly view: ReturnType<typeof createSimulationView>;
   private readonly clock = new SimulationClock();
+  private readonly paintedCells = new Set<number>();
   private windAngle = 0;
   private isDisposed = false;
 
@@ -47,8 +47,7 @@ class AppController {
       pausedByUser: false,
       pausedByPaint: false,
       isPaintMode: false,
-      brushTerrainKind: "land",
-      lastPaintedCellId: null,
+      brush: "raise",
       selectedCellId: null
     };
 
@@ -94,7 +93,7 @@ class AppController {
       isPaintMode: this.appState.isPaintMode,
       isPlaying,
       speed: this.appState.speed,
-      brushTerrainKind: this.appState.brushTerrainKind,
+      brush: this.appState.brush,
       selectedCellSummary: buildSelectedCellSummary(
         this.appState.cells,
         this.appState.selectedCellId
@@ -129,44 +128,37 @@ class AppController {
     }
     this.appState.isPaintMode = enabled;
     this.appState.pausedByPaint = enabled;
-    this.appState.lastPaintedCellId = null;
+    this.paintedCells.clear();
     this.view.setControlsEnabled(!enabled);
     this.refreshHud();
   }
 
-  private setBrushTerrainKind(terrainKind: Cell["terrainKind"]) {
-    this.appState.brushTerrainKind = terrainKind;
+  private setBrush(brush: ElevationBrush) {
+    this.appState.brush = brush;
     this.refreshHud();
   }
 
   private paintAtClientPoint(clientX: number, clientY: number) {
-    const nextState = paintAtPickedPoint(
-      {
-        cells: this.appState.cells,
-        selectedCellId: this.appState.selectedCellId,
-        lastPaintedCellId: this.appState.lastPaintedCellId
-      },
-      this.appState.brushTerrainKind,
-      this.view.pickCellAtClientPoint(clientX, clientY)
-    );
-    if (nextState.cells === this.appState.cells) {
+    const id = this.view.pickCellAtClientPoint(clientX, clientY);
+    if (id === null || this.paintedCells.has(id)) return;
+    this.paintedCells.add(id);
+
+    const cells = editElevation(this.appState.cells, id, this.appState.brush);
+    this.appState.selectedCellId = id;
+    this.view.setSelectedCell(id);
+    if (cells === this.appState.cells) {
+      this.refreshHud();
       return;
     }
-
-    this.appState.cells = nextState.cells;
-    this.appState.selectedCellId = nextState.selectedCellId;
-    this.appState.lastPaintedCellId = nextState.lastPaintedCellId;
-    this.view.setSelectedCell(this.appState.selectedCellId);
-    this.view.syncCells(this.appState.cells, this.windAngle);
-    this.refreshHud();
+    this.syncScene(cells);
   }
 
   private paintStroke(points: Array<{ x: number; y: number }>) {
-    this.appState.lastPaintedCellId = null;
+    this.paintedCells.clear();
     for (const point of points) {
       this.paintAtClientPoint(point.x, point.y);
     }
-    this.appState.lastPaintedCellId = null;
+    this.paintedCells.clear();
   }
 
   private buildEventHandlers(): Parameters<typeof bindAppEvents>[2] {
@@ -192,8 +184,8 @@ class AppController {
         this.windAngle = 0;
         this.syncScene(randomizeCellState(this.meshData, Math.random() * 1000));
       },
-      onSetBrush: (terrainKind) => {
-        this.setBrushTerrainKind(terrainKind);
+      onSetBrush: (brush) => {
+        this.setBrush(brush);
       },
       onSetSpeed: (nextSpeed) => {
         this.appState.speed = nextSpeed;
@@ -206,14 +198,14 @@ class AppController {
         this.view.clearHoveredCell();
       },
       onCanvasPaintStart: (clientX, clientY) => {
-        this.appState.lastPaintedCellId = null;
+        this.paintedCells.clear();
         this.paintAtClientPoint(clientX, clientY);
       },
       onCanvasPaintMove: (clientX, clientY) => {
         this.paintAtClientPoint(clientX, clientY);
       },
       onCanvasPaintEnd: () => {
-        this.appState.lastPaintedCellId = null;
+        this.paintedCells.clear();
       },
       onDeselect: () => {
         this.appState.selectedCellId = null;
@@ -251,14 +243,12 @@ class AppController {
       },
       getInteractiveCanvasPoint: () => this.view.getInteractiveCanvasPoint(),
       setPaintMode: (enabled) => this.setPaintMode(enabled),
-      setBrushTerrainKind: (terrainKind) => this.setBrushTerrainKind(terrainKind),
+      setBrush: (brush) => this.setBrush(brush),
       paintStroke: (points) => this.paintStroke(points),
       getSelectedCellSummary: () => buildSelectedCellSummary(
         this.appState.cells,
         this.appState.selectedCellId
-      ),
-      getCellTerrainKind: (cellId) =>
-        this.appState.cells.find((cell) => cell.id === cellId)?.terrainKind ?? null
+      )
     };
   }
 

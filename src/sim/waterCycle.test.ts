@@ -13,10 +13,10 @@ const isolated = {
 
 function step(values: Partial<Cell>, config = isolated) {
   const cell = createGoldbergMesh().cells[0];
-  const elevation = values.elevation ?? (values.terrainKind === "water" ? 0.2 : 0.5);
+  const elevation = values.elevation ?? 0.5;
   const waterVolume = initialWaterVolume(cell.area, elevation, values.moisture ?? 0);
   return stepSimulation([{
-    ...cell, elevation, waterVolume, id: 0, neighbors: [], neighborCount: 0, terrainKind: "land",
+    ...cell, elevation, waterVolume, id: 0, neighbors: [], neighborCount: 0,
     cloudCover: 0, moisture: 0, waterVapor: 0, ...values
   }], config)[0];
 }
@@ -26,11 +26,11 @@ it("蒸発は陸と湖の有限の水量から一度だけ差し引く", () => {
   const wet = step({ moisture: 0.8 });
   expect(wet.waterVapor).toBeGreaterThan(dry.waterVapor);
   expect(wet.moisture + wet.waterVapor).toBeCloseTo(0.8, 12);
-  const lake = step({ terrainKind: "water", moisture: 1 });
+  const lake = step({ elevation: 0.2, moisture: 1 });
   expect(lake.waterVapor).toBeGreaterThan(0);
   expect(lake.moisture).toBe(1);
   expect(lake.waterVolume / lake.area + 0.01 * lake.waterVapor).toBeCloseTo(0.11, 12);
-  const empty = step({ terrainKind: "water", moisture: 1, waterVolume: 0 });
+  const empty = step({ elevation: 0.2, moisture: 1, waterVolume: 0 });
   expect(empty.waterVapor).toBe(0);
   expect(empty.moisture).toBe(0);
 });
@@ -140,7 +140,7 @@ it.each([false, true])("乾いた大気で湖の広さに応じて風下に雨�
   const center = geometry.faces.find(face => face.normal[2] > 0.999)!.cellId;
   const lake = new Set([center, ...(wide ? cells[center].neighbors : [])]);
   let planet: Cell[] = cells.map(c => ({
-    ...c, terrainKind: lake.has(c.id) ? "water" : "land",
+    ...c,
     elevation: lake.has(c.id) ? 0.2 : 0.5, waterVolume: lake.has(c.id) ? c.area * 0.11 : 0,
     vegetation: 0, moisture: Number(lake.has(c.id)), waterVapor: 0, cloudCover: 0
   }));
@@ -151,12 +151,12 @@ it.each([false, true])("乾いた大気で湖の広さに応じて風下に雨�
   expect(planet[center].moisture).toBe(1);
   expect(planet.some(c => c.cloudCover > 0)).toBe(wide);
   expect(planet.some(c =>
-    c.terrainKind === "land" && geometry.faces[c.id].normal[0] > 0 && c.moisture > 0
+    !lake.has(c.id) && geometry.faces[c.id].normal[0] > 0 && c.moisture > 0
   )).toBe(wide);
 });
 
-it.each(["land", "water"] as const)("%s は同じ水分でも日照が強いほど蒸発する", terrainKind => {
-  const vapor = (sunlight: number) => step({ terrainKind, sunlight, moisture: 1 }).waterVapor;
+it.each([0.5, 0.2])("標高 %s では同じ水分でも日照が強いほど蒸発する", elevation => {
+  const vapor = (sunlight: number) => step({ elevation, sunlight, moisture: 1 }).waterVapor;
   expect(vapor(0)).toBeGreaterThan(0);
   expect(vapor(0.5)).toBeGreaterThan(vapor(0));
   expect(vapor(1)).toBeGreaterThan(vapor(0.5));
@@ -170,12 +170,12 @@ it("同じ水蒸気量でも高地では凝結して雨になり、水面では�
   expect(peak.cloudCover).toBeGreaterThan(0);
   expect(peak.moisture).toBeGreaterThan(0);
   expect(peak.waterVapor + peak.cloudCover + peak.moisture).toBeCloseTo(0.76, 12);
-  const lake = (elevation: number) => step({ terrainKind: "water", elevation, moisture: 1, waterVapor: 0.9 });
+  const lake = (elevation: number) => step({ elevation, moisture: 1, waterVapor: 0.9 });
   expect(lake(0.05).cloudCover).toBeCloseTo(lake(0.29).cloudCover, 12);
 });
 
 it("降雨量は水場でも記録し、雨がやんだステップでゼロに戻す", () => {
-  const lake = step({ terrainKind: "water", moisture: 1, waterVapor: 1, cloudCover: 1 });
+  const lake = step({ elevation: 0.2, moisture: 1, waterVapor: 1, cloudCover: 1 });
   expect(lake.rainfall).toBeGreaterThan(0);
   expect(lake.moisture).toBe(1);
   expect(step({ rainfall: lake.rainfall }).rainfall).toBe(0);

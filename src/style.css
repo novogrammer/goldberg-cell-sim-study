@@ -81,14 +81,15 @@ h2 { font-size: 16px; font-weight: 600; }
 .segments button { min-width: 76px; }
 .utilities :is(a, button[popovertarget]), .cell-heading button { width: 36px; padding: 0; }
 .app-shell button[aria-pressed="true"] { background: #214657; color: #a3f1ff; }
-[data-action="land"]::before, [data-action="water"]::before {
+[data-action="raise"]::before, [data-action="lower"]::before {
   content: "";
-  width: 9px;
-  height: 9px;
-  background: #aed275;
-  border-radius: 50%;
+  width: 8px;
+  height: 8px;
+  border-top: 2px solid currentColor;
+  border-left: 2px solid currentColor;
+  transform: translateY(2px) rotate(45deg);
 }
-[data-action="water"]::before { background: #62c9f2; }
+[data-action="lower"]::before { transform: translateY(-2px) rotate(225deg); }
 
 .playback {
   left: 50%;

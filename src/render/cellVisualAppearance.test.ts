@@ -9,7 +9,6 @@ function createCell(overrides: Partial<Cell> = {}): Cell {
     neighbors: [1, 2, 3, 4, 5, 6],
     neighborCount: 6,
     isPentagon: false,
-    terrainKind: "land",
     elevation: 0.5,
     baseFertility: 0.5,
     fertility: 0.5,
@@ -41,8 +40,8 @@ describe("cellVisualAppearance", () => {
   });
 
   it("水底も同じ地表色を使う", () => {
-    const waterColor = colorForCell(createCell({ terrainKind: "water", moisture: 1 }));
+    const waterColor = colorForCell(createCell({ waterVolume: 0.11, moisture: 1 }));
 
-    expect(waterColor).toEqual(colorForCell(createCell({ terrainKind: "land", moisture: 1 })));
+    expect(waterColor).toEqual(colorForCell(createCell({ waterVolume: 0.01, moisture: 1 })));
   });
 });

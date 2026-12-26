@@ -18,7 +18,7 @@ function createElements() {
     isPaintMode: false,
     isPlaying: true,
     speed: 6,
-    brushTerrainKind: "land",
+    brush: "raise",
     selectedCellSummary: null
   } satisfies HudState);
 }
@@ -98,8 +98,8 @@ describe("bindAppEvents", () => {
     elements.paintModeButton.click();
     elements.stepButton.click();
     elements.randomizeButton.click();
-    elements.landButton.click();
-    elements.waterButton.click();
+    elements.raiseButton.click();
+    elements.lowerButton.click();
     elements.deselectButton.click();
     elements.speedSlider.value = "11";
     elements.speedSlider.dispatchEvent(new Event("input", { bubbles: true }));
@@ -109,8 +109,8 @@ describe("bindAppEvents", () => {
     expect(handlers.onSetMode).toHaveBeenNthCalledWith(2, "paint");
     expect(handlers.onStep).toHaveBeenCalledTimes(1);
     expect(handlers.onRandomize).toHaveBeenCalledTimes(1);
-    expect(handlers.onSetBrush).toHaveBeenNthCalledWith(1, "land");
-    expect(handlers.onSetBrush).toHaveBeenNthCalledWith(2, "water");
+    expect(handlers.onSetBrush).toHaveBeenNthCalledWith(1, "raise");
+    expect(handlers.onSetBrush).toHaveBeenNthCalledWith(2, "lower");
     expect(handlers.onDeselect).toHaveBeenCalledOnce();
     expect(handlers.onSetSpeed).toHaveBeenCalledWith(11);
 

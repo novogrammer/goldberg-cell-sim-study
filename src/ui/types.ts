@@ -1,8 +1,8 @@
-import type { Cell } from "../types";
+import type { ElevationBrush } from "../types";
 
 export interface SelectedCellSummary {
   cellId: number;
-  terrainKind: Cell["terrainKind"];
+  waterDepth: string;
   moisture: string;
   vegetation: string;
   waterAdjacency: string;
@@ -17,7 +17,7 @@ export interface HudState {
   isPaintMode: boolean;
   isPlaying: boolean;
   speed: number;
-  brushTerrainKind: Cell["terrainKind"];
+  brush: ElevationBrush;
   selectedCellSummary: SelectedCellSummary | null;
 }
 
@@ -30,14 +30,14 @@ export interface AppElements {
   stepButton: HTMLButtonElement;
   randomizeButton: HTMLButtonElement;
   brushGroup: HTMLElement;
-  landButton: HTMLButtonElement;
-  waterButton: HTMLButtonElement;
+  raiseButton: HTMLButtonElement;
+  lowerButton: HTMLButtonElement;
   deselectButton: HTMLButtonElement;
   speedStat: HTMLElement;
   speedSlider: HTMLInputElement;
   viewportSelectionCard: HTMLElement;
   selectedStat: HTMLElement;
-  terrainStat: HTMLElement;
+  waterDepthStat: HTMLElement;
   moistureStat: HTMLElement;
   vegetationStat: HTMLElement;
   waterAdjStat: HTMLElement;
@@ -54,7 +54,7 @@ export interface AppEventHandlers {
   onSetMode: (mode: "view" | "paint") => void;
   onStep: () => void;
   onRandomize: () => void;
-  onSetBrush: (terrainKind: Cell["terrainKind"]) => void;
+  onSetBrush: (brush: ElevationBrush) => void;
   onSetSpeed: (speed: number) => void;
   onCanvasHover: (clientX: number, clientY: number) => void;
   onCanvasLeave: () => void;

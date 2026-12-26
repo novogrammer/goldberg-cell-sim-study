@@ -109,7 +109,7 @@ it("実メッシュで海からの無限供給がなく、長期にわたって�
     expect(water.waterVolume.every(v => v >= 0 && Number.isFinite(v))).toBe(true);
   }
   expect(total()).toBeCloseTo(initial, 12);
-  expect(cells.some(c => c.terrainKind === "water" && water.waterLevel(c.id) < SEA_LEVEL - 1e-6)).toBe(true);
+  expect(cells.some(c => c.elevation < SEA_LEVEL && water.waterLevel(c.id) < SEA_LEVEL - 1e-6)).toBe(true);
 });
 
 it("五角形の水を全量拡散しても丸め誤差で負にならない", () => {

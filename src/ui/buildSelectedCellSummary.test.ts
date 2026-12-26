@@ -9,7 +9,6 @@ function createCell(overrides: Partial<Cell>): Cell {
     neighbors: [],
     neighborCount: 0,
     isPentagon: false,
-    terrainKind: "land",
     elevation: 0.5,
     baseFertility: 0.5,
     fertility: 0.5,
@@ -39,7 +38,6 @@ describe("buildSelectedCellSummary", () => {
         id: 0,
         neighbors: [1],
         neighborCount: 1,
-        terrainKind: "land",
         baseFertility: 0.5,
         moisture: 0.345,
         vegetation: 0.678,
@@ -52,7 +50,7 @@ describe("buildSelectedCellSummary", () => {
         id: 1,
         neighbors: [0],
         neighborCount: 1,
-        terrainKind: "water",
+        waterVolume: 0.010015,
         moisture: 1,
         vegetation: 0
       })
@@ -60,7 +58,7 @@ describe("buildSelectedCellSummary", () => {
 
     expect(buildSelectedCellSummary(cells, 0)).toEqual({
       cellId: 0,
-      terrainKind: "land",
+      waterDepth: "0.000000",
       moisture: "0.34",
       vegetation: "0.68",
       waterAdjacency: "1.00",
@@ -70,6 +68,20 @@ describe("buildSelectedCellSummary", () => {
       waterVapor: "0.43",
       geology: "0.23"
     });
+  });
+
+  it("標高を変えずに地表水が現れ、水が引くと水深と隣接率を更新する", () => {
+    const cells = [
+      createCell({ elevation: 0.1, neighbors: [1], neighborCount: 1 }),
+      createCell({ id: 1, elevation: 0.8, area: 2, waterVolume: 0.02003, moisture: 1 })
+    ];
+    expect(buildSelectedCellSummary(cells, 0)?.waterAdjacency).toBe("1.00");
+    expect(buildSelectedCellSummary(cells, 1)?.waterDepth).toBe("0.000015");
+    cells[1].waterVolume = 0.0200001;
+    expect(buildSelectedCellSummary(cells, 1)?.waterDepth).toBe("<0.000001");
+    cells[1].waterVolume = 0.02;
+    expect(buildSelectedCellSummary(cells, 1)?.waterDepth).toBe("0.000000");
+    expect(buildSelectedCellSummary(cells, 0)?.waterAdjacency).toBe("0.00");
   });
 
   it("fertility の差分がほぼないときは base 値だけを表示する", () => {
@@ -85,7 +97,7 @@ describe("buildSelectedCellSummary", () => {
         id: 1,
         neighbors: [0],
         neighborCount: 1,
-        terrainKind: "water",
+        waterVolume: 0.010015,
         moisture: 1,
         vegetation: 0
       })

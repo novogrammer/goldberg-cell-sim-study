@@ -29,7 +29,7 @@ describe("updateHud", () => {
       isPaintMode: false,
       isPlaying: true,
       speed: 6,
-      brushTerrainKind: "land",
+      brush: "raise",
       selectedCellSummary: null
     };
     const { elements } = createTestElements(initialHudState);
@@ -51,10 +51,10 @@ describe("updateHud", () => {
       isPaintMode: true,
       isPlaying: false,
       speed: 9,
-      brushTerrainKind: "water",
+      brush: "lower",
       selectedCellSummary: {
         cellId: 7,
-        terrainKind: "water",
+        waterDepth: "0.000015",
         moisture: "1.00",
         vegetation: "0.00",
         waterAdjacency: "1.00",
@@ -78,10 +78,10 @@ describe("updateHud", () => {
     expect(elements.speedSlider.value).toBe("9");
     expect(elements.viewportSelectionCard.hidden).toBe(false);
     expect(elements.brushGroup.hidden).toBe(false);
-    expect(elements.waterButton.getAttribute("aria-pressed")).toBe("true");
-    expect(elements.landButton.getAttribute("aria-pressed")).toBe("false");
+    expect(elements.lowerButton.getAttribute("aria-pressed")).toBe("true");
+    expect(elements.raiseButton.getAttribute("aria-pressed")).toBe("false");
     expect(elements.selectedStat.textContent).toBe("Cell 7");
-    expect(elements.terrainStat.textContent).toBe("water");
+    expect(elements.waterDepthStat.textContent).toBe("0.000015");
     expect(elements.cloudCoverStat.textContent).toBe("0.37");
     expect(elements.waterVaporStat.textContent).toBe("0.64");
     expect(elements.elevationStat.textContent).toBe("0.20");

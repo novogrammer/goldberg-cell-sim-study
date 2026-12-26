@@ -1,4 +1,5 @@
 import { getAdjacentWaterInfluence } from "../sim/simulation";
+import { surfaceWaterDepth } from "../sim/surfaceWater";
 import type { Cell } from "../types";
 import type { SelectedCellSummary } from "./types";
 
@@ -26,10 +27,11 @@ export function buildSelectedCellSummary(
     return null;
   }
 
+  const depth = surfaceWaterDepth(selectedCell.waterVolume, selectedCell.area);
   const waterAdjacency = getAdjacentWaterInfluence(selectedCell, cells);
   return {
     cellId: selectedCellId,
-    terrainKind: selectedCell.terrainKind,
+    waterDepth: depth > 0 && depth < 0.000001 ? "<0.000001" : depth.toFixed(6),
     moisture: selectedCell.moisture.toFixed(2),
     vegetation: selectedCell.vegetation.toFixed(2),
     waterAdjacency: waterAdjacency.toFixed(2),

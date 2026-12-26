@@ -15,7 +15,7 @@ export function surfaceWaterDepth(volume: number, area: number, retention = SOIL
 }
 
 export class SurfaceWater {
-  // 土壌と地表の合計体積。初期化後は Cell.moisture や terrainKind を参照しない。
+  // 土壌と地表の合計体積。初期化後は Cell.moisture を参照しない。
   readonly waterVolume: Float64Array;
   private readonly delta: Float64Array;
   private readonly levels: Float64Array;

@@ -28,7 +28,6 @@ function createCell(overrides: Partial<Cell> = {}): Cell {
     neighbors: [1, 2, 3, 4, 5, 6],
     neighborCount: 6,
     isPentagon: false,
-    terrainKind: "land",
     elevation: 0.5,
     baseFertility: 0.5,
     fertility: 0.5,
@@ -72,9 +71,9 @@ function createVegetationTestMesh(capacity: number) {
 const surface = { vegetationRadius: () => 1.12 };
 
 describe("cellVegetationAppearance", () => {
-  it("植生量と水分が同じなら地形区分で表示を変えない", () => {
+  it("植生量と水分が同じなら水深で表示を変えない", () => {
     const cell = createCell({ vegetation: 1 });
-    expect(getVegetationIndicatorState({ ...cell, terrainKind: "water" }))
+    expect(getVegetationIndicatorState({ ...cell, waterVolume: cell.area * (SOIL_RETENTION + 0.1) }))
       .toEqual(getVegetationIndicatorState(cell));
   });
 
@@ -234,7 +233,7 @@ describe("cellVegetationAppearance", () => {
     expect(maxOffset).toBeLessThan(1);
   });
 
-  it.each([true, false])("樹形は隣の植生量に応じて変わり、地形区分には依存しない (isPentagon=%s)", isPentagon => {
+  it.each([true, false])("樹形は隣の植生量に応じて変わり、隣の水深には依存しない (isPentagon=%s)", isPentagon => {
     const { cells, geometry } = createGoldbergMesh(3);
     const cell = cells.find(c => c.isPentagon === isPentagon)!;
     const face = geometry.faces[cell.id];
@@ -243,7 +242,7 @@ describe("cellVegetationAppearance", () => {
     const trees = createVegetationTestMesh(TREE_INSTANCE_COUNT);
     const weeds = createVegetationTestMesh(WEED_INSTANCE_COUNT);
     for (const c of cells) {
-      c.terrainKind = "land";
+      c.waterVolume = c.area * SOIL_RETENTION;
       c.vegetation = 1;
     }
 
@@ -268,7 +267,7 @@ describe("cellVegetationAppearance", () => {
     const neighbor = cells[nearest.cellId];
     neighbor.vegetation = 0;
     const grass = sample();
-    neighbor.terrainKind = "water";
+    neighbor.waterVolume = neighbor.area * (SOIL_RETENTION + 0.1);
     const lake = sample();
 
     expect(lake).toEqual(grass);
@@ -342,7 +341,7 @@ describe("cellVegetationAppearance", () => {
 
   it("水場の草木は冠水しても水が引いても同じ地表に根付く", () => {
     const mesh = createGoldbergMesh(2);
-    const cell = mesh.cells.find(c => c.terrainKind === "water")!;
+    const cell = mesh.cells.find(c => c.waterVolume > c.area * SOIL_RETENTION)!;
     cell.vegetation = 1;
     const layout = createCellVegetationLayout(mesh.geometry.faces[cell.id], cell);
     const ground = new PlanetSurface(mesh, new Data3DTexture());

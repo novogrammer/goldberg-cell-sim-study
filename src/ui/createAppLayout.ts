@@ -27,8 +27,8 @@ export function createAppLayout(
           <button type="button" data-action="paint-mode">Paint</button>
         </div>
         <div class="segments" role="group" aria-label="Brush" hidden>
-          <button type="button" data-action="land">Land</button>
-          <button type="button" data-action="water">Water</button>
+          <button type="button" data-action="raise">Raise</button>
+          <button type="button" data-action="lower">Lower</button>
         </div>
       </div>
 
@@ -49,7 +49,7 @@ export function createAppLayout(
           <div><dt>Select / deselect</dt><dd>Click</dd></div>
           <div><dt>Paint</dt><dd>Click or drag</dd></div>
         </dl>
-        <p>Paint pauses playback and locks the camera. Randomize resets terrain edits.</p>
+        <p>Raise and Lower change elevation by 0.05 per stroke. Paint pauses playback and locks the camera. Randomize resets terrain edits.</p>
         <h2>Mesh details</h2>
         <dl>
           <div><dt>Cells</dt><dd data-stat="cells">${data.cellCount}</dd></div>
@@ -81,7 +81,7 @@ export function createAppLayout(
           </button>
         </div>
         <dl>
-          <div><dt>Terrain</dt><dd data-stat="terrain"></dd></div>
+          <div><dt>Water Depth</dt><dd data-stat="water-depth"></dd></div>
           <div><dt>Moisture</dt><dd data-stat="moisture"></dd></div>
           <div><dt>Vegetation</dt><dd data-stat="vegetation"></dd></div>
           <div><dt>Water Adj.</dt><dd data-stat="water-adj"></dd></div>
@@ -103,14 +103,14 @@ export function createAppLayout(
   const stepButton = root.querySelector<HTMLButtonElement>("[data-action='step']");
   const randomizeButton = root.querySelector<HTMLButtonElement>("[data-action='randomize']");
   const brushGroup = root.querySelector<HTMLElement>('[aria-label="Brush"]');
-  const landButton = root.querySelector<HTMLButtonElement>('[data-action="land"]');
-  const waterButton = root.querySelector<HTMLButtonElement>('[data-action="water"]');
+  const raiseButton = root.querySelector<HTMLButtonElement>('[data-action="raise"]');
+  const lowerButton = root.querySelector<HTMLButtonElement>('[data-action="lower"]');
   const deselectButton = root.querySelector<HTMLButtonElement>('[data-action="deselect"]');
   const speedStat = root.querySelector<HTMLElement>('[data-stat="speed"]');
   const speedSlider = root.querySelector<HTMLInputElement>("[data-action='speed']");
   const viewportSelectionCard = root.querySelector<HTMLElement>(".viewport-selection-card");
   const selectedStat = root.querySelector<HTMLElement>("[data-stat='selected']");
-  const terrainStat = root.querySelector<HTMLElement>("[data-stat='terrain']");
+  const waterDepthStat = root.querySelector<HTMLElement>("[data-stat='water-depth']");
   const moistureStat = root.querySelector<HTMLElement>("[data-stat='moisture']");
   const vegetationStat = root.querySelector<HTMLElement>("[data-stat='vegetation']");
   const waterAdjStat = root.querySelector<HTMLElement>("[data-stat='water-adj']");
@@ -129,14 +129,14 @@ export function createAppLayout(
     !stepButton ||
     !randomizeButton ||
     !brushGroup ||
-    !landButton ||
-    !waterButton ||
+    !raiseButton ||
+    !lowerButton ||
     !deselectButton ||
     !speedStat ||
     !speedSlider ||
     !viewportSelectionCard ||
     !selectedStat ||
-    !terrainStat ||
+    !waterDepthStat ||
     !moistureStat ||
     !vegetationStat ||
     !waterAdjStat ||
@@ -158,14 +158,14 @@ export function createAppLayout(
     stepButton,
     randomizeButton,
     brushGroup,
-    landButton,
-    waterButton,
+    raiseButton,
+    lowerButton,
     deselectButton,
     speedStat,
     speedSlider,
     viewportSelectionCard,
     selectedStat,
-    terrainStat,
+    waterDepthStat,
     moistureStat,
     vegetationStat,
     waterAdjStat,

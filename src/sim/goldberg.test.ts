@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Vector3 } from "three/webgpu";
 
-import { createGoldbergMesh, randomizeCellState, SUN_POSITION, updateSunlight } from "./goldberg";
+import { createGoldbergMesh, randomizeCellState, SEA_LEVEL, SUN_POSITION, updateSunlight } from "./goldberg";
 
 describe("createGoldbergMesh", () => {
   const mesh = createGoldbergMesh();
@@ -12,7 +12,7 @@ describe("createGoldbergMesh", () => {
     for (const cell of cells) {
       expect(cell.elevation).toBeGreaterThanOrEqual(0);
       expect(cell.elevation).toBeLessThanOrEqual(1);
-      expect(cell.terrainKind).toBe(cell.elevation < 0.3 ? "water" : "land");
+      expect(cell.waterVolume > cell.area * 0.01).toBe(cell.elevation < SEA_LEVEL);
     }
     expect(cells.some(c => c.elevation < 0.15)).toBe(true);
     expect(cells.some(c => c.elevation >= 0.8 && c.neighbors.some(i => cells[i].elevation >= 0.8))).toBe(true);
@@ -51,9 +51,9 @@ describe("createGoldbergMesh", () => {
     expect(denseMesh.hexagonCount).toBe(80);
   });
 
-  it("water セルと land セルの両方を生成する", () => {
-    const waterCells = mesh.cells.filter((cell) => cell.terrainKind === "water");
-    const landCells = mesh.cells.filter((cell) => cell.terrainKind === "land");
+  it("初期海面より低いセルと高いセルの両方を生成する", () => {
+    const waterCells = mesh.cells.filter((cell) => cell.elevation < SEA_LEVEL);
+    const landCells = mesh.cells.filter((cell) => cell.elevation >= SEA_LEVEL);
     expect(waterCells.length).toBeGreaterThan(0);
     expect(landCells.length).toBeGreaterThan(0);
   });
@@ -68,7 +68,7 @@ describe("createGoldbergMesh", () => {
       expect(cell.baseFertility).toBe(cell.fertility);
       expect(cell.nextVegetation).toBe(cell.vegetation);
     }
-    const capped = randomized.filter(c => c.terrainKind === "land" && c.fertility === 0);
+    const capped = randomized.filter(c => c.elevation >= SEA_LEVEL && c.fertility === 0);
     expect(capped.length).toBeGreaterThan(0);
   });
 
@@ -86,7 +86,7 @@ describe("createGoldbergMesh", () => {
     const delayed = planet.cells.map(c => ({ ...c }));
     updateSunlight(delayed, planet.geometry.faces, -Math.PI / 12);
     const cells = randomizeCellState(planet);
-    const land = cells.filter(c => c.terrainKind === "land").sort((a, b) => a.waterVapor - b.waterVapor);
+    const land = cells.filter(c => c.elevation >= SEA_LEVEL).sort((a, b) => a.waterVapor - b.waterVapor);
     for (const [i, c] of land.entries()) {
       const base = 0.1 + 0.97 * (i + 0.5) / land.length;
       const adjusted = base * (1 - 0.5 * c.vegetation * delayed[c.id].sunlight);

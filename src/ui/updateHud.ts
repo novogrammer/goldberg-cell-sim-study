@@ -5,14 +5,14 @@ export function updateHud(elements: AppElements, hudState: HudState) {
     isPaintMode,
     isPlaying,
     speed,
-    brushTerrainKind,
+    brush,
     selectedCellSummary
   } = hudState;
 
   elements.appShell.dataset.mode = isPaintMode ? "paint" : "view";
   elements.brushGroup.hidden = !isPaintMode;
-  elements.landButton.setAttribute("aria-pressed", String(brushTerrainKind === "land"));
-  elements.waterButton.setAttribute("aria-pressed", String(brushTerrainKind === "water"));
+  elements.raiseButton.setAttribute("aria-pressed", String(brush === "raise"));
+  elements.lowerButton.setAttribute("aria-pressed", String(brush === "lower"));
   elements.speedStat.textContent = String(speed);
   elements.viewModeButton.setAttribute("aria-pressed", String(!isPaintMode));
   elements.paintModeButton.setAttribute("aria-pressed", String(isPaintMode));
@@ -24,7 +24,7 @@ export function updateHud(elements: AppElements, hudState: HudState) {
   elements.viewportSelectionCard.hidden = !selectedCellSummary;
   if (!selectedCellSummary) return;
   elements.selectedStat.textContent = `Cell ${selectedCellSummary.cellId}`;
-  elements.terrainStat.textContent = selectedCellSummary.terrainKind;
+  elements.waterDepthStat.textContent = selectedCellSummary.waterDepth;
   elements.moistureStat.textContent = selectedCellSummary.moisture;
   elements.vegetationStat.textContent = selectedCellSummary.vegetation;
   elements.waterAdjStat.textContent = selectedCellSummary.waterAdjacency;

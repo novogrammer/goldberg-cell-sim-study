@@ -193,19 +193,25 @@ test('ペイントモード中のドラッグではカメラが回転しない',
   expect(after).toEqual(before);
 });
 
-test('同じ地点を水場と土地に塗り替えると選択セルの標高が水面をまたぐ', async ({ page }) => {
+test('Raise と Lower は同じセルの標高をストロークごとに 0.05 ずつ変える', async ({ page }) => {
   await page.goto('/');
   await clickControl(page.getByRole('button', { name: 'Paint' }));
   const point = await page.evaluate(() => window.__goldbergTestState?.getInteractiveCanvasPoint());
   if (!point) throw new Error('No cell available for painting.');
 
-  // 先に土地に揃えて、初期配置に依存せず両方向の変更を検証する。
+  const raise = page.getByRole('button', { name: 'Raise' });
+  const lower = page.getByRole('button', { name: 'Lower' });
+  await expect(raise).toHaveAttribute('aria-pressed', 'true');
   await page.evaluate(p => window.__goldbergTestState?.paintStroke([p]), point);
-  for (const [kind, elevation] of [['water', '0.20'], ['land', '0.40']] as const) {
-    await clickControl(page.locator(`[data-action="${kind}"]`));
-    await page.evaluate(p => window.__goldbergTestState?.paintStroke([p]), point);
-    await expect(page.locator('[data-stat="terrain"]')).toHaveText(kind);
-    await expect(page.locator('[data-stat="selected"]')).toHaveText('Cell ' + point.cellId);
-    await expect(page.locator('[data-stat="elevation"]')).toHaveText(elevation);
-  }
+  const elevation = page.locator('[data-stat="elevation"]');
+  const raised = Number(await elevation.textContent());
+  const vegetation = await page.locator('[data-stat="vegetation"]').textContent();
+  await clickControl(lower);
+  await page.evaluate(p => window.__goldbergTestState?.paintStroke([p, p, p]), point);
+  await expect(elevation).toHaveText((raised - 0.05).toFixed(2));
+  await expect(page.locator('[data-stat="selected"]')).toHaveText('Cell ' + point.cellId);
+  await clickControl(raise);
+  await page.evaluate(p => window.__goldbergTestState?.paintStroke([p]), point);
+  await expect(elevation).toHaveText(raised.toFixed(2));
+  expect(await page.locator('[data-stat="vegetation"]').textContent()).toBe(vegetation);
 });

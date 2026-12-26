@@ -25,8 +25,8 @@ class AppEventController {
     this.bindElement(this.elements.paintModeButton, "click", this.onPaintMode);
     this.bindElement(this.elements.stepButton, "click", this.onStep);
     this.bindElement(this.elements.randomizeButton, "click", this.onRandomize);
-    this.bindElement(this.elements.landButton, "click", () => this.handlers.onSetBrush("land"));
-    this.bindElement(this.elements.waterButton, "click", () => this.handlers.onSetBrush("water"));
+    this.bindElement(this.elements.raiseButton, "click", () => this.handlers.onSetBrush("raise"));
+    this.bindElement(this.elements.lowerButton, "click", () => this.handlers.onSetBrush("lower"));
     this.bindElement(this.elements.deselectButton, "click", () => this.handlers.onDeselect());
     this.bindElement(this.elements.speedSlider, "input", this.onSpeedInput);
     this.bindElement(this.canvasElement, "pointermove", this.onPointerMove);

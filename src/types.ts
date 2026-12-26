@@ -1,9 +1,10 @@
+export type ElevationBrush = "raise" | "lower";
+
 export interface Cell {
   id: number;
   neighbors: number[];
   neighborCount: number;
   isPentagon: boolean;
-  terrainKind: "water" | "land";
   elevation: number;
   sunlight: number;
   baseFertility: number;

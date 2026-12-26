@@ -1,7 +1,7 @@
 import { limitVegetation, soilFertility } from "./nutrients";
 import { STEPS_PER_ROTATION } from "./simulationClock";
 import { SEA_LEVEL, updateSunlight } from "./goldberg";
-import { ATMOSPHERE_DEPTH_UNIT, SOIL_RETENTION, SurfaceWater } from "./surfaceWater";
+import { ATMOSPHERE_DEPTH_UNIT, SOIL_RETENTION, SurfaceWater, surfaceWaterDepth } from "./surfaceWater";
 import type { Cell, CellFaceGeometry, SimulationRuleConfig, SimulationStepContext } from "../types";
 
 export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
@@ -46,9 +46,10 @@ export function getAdjacentWaterInfluence(cell: Cell, cells: Cell[]): number {
     return 0;
   }
 
-  const waterNeighbors = cell.neighbors.reduce((total, neighborId) => (
-    cells[neighborId].terrainKind === "water" ? total + 1 : total
-  ), 0);
+  const waterNeighbors = cell.neighbors.reduce((total, neighborId) => {
+    const neighbor = cells[neighborId];
+    return surfaceWaterDepth(neighbor.waterVolume, neighbor.area) > 0 ? total + 1 : total;
+  }, 0);
 
   return waterNeighbors / cell.neighborCount;
 }

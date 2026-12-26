@@ -1,4 +1,4 @@
-import type { Cell } from "./types";
+import type { ElevationBrush, Cell } from "./types";
 
 export interface AppState {
   cells: Cell[];
@@ -6,7 +6,6 @@ export interface AppState {
   pausedByUser: boolean;
   pausedByPaint: boolean;
   isPaintMode: boolean;
-  brushTerrainKind: Cell["terrainKind"];
-  lastPaintedCellId: number | null;
+  brush: ElevationBrush;
   selectedCellId: number | null;
 }

@@ -274,7 +274,6 @@ function createGoldbergTopology(frequency = DEFAULT_GOLDBERG_FREQUENCY): Goldber
       neighbors,
       neighborCount,
       isPentagon: neighborCount === 5,
-      terrainKind: "land",
       elevation: 0,
       sunlight: 0,
       baseFertility: 0,
@@ -454,7 +453,7 @@ function createInitialPlanetEnvironment(
     const center = new Vector3(...face.center).normalize();
     const cloudCover = cloudCoverAt(center);
     const elevation = elevationAt(center);
-    const terrainKind = elevation < SEA_LEVEL ? "water" : "land";
+    const belowSeaLevel = elevation < SEA_LEVEL;
     const noiseSeed = center.x * 31.7 + center.y * 19.3 + center.z * 13.1 + cell.id * 0.37;
     const geology = clamp01(
       0.5 + center.y * 0.18 + Math.sin(noiseSeed * 1.9) * 0.24 + normalizedNoise(noiseSeed) * 0.1
@@ -462,11 +461,11 @@ function createInitialPlanetEnvironment(
     const vegetationNoise = clamp01(
       0.46 + center.x * 0.12 - center.z * 0.08 + Math.cos(noiseSeed * 1.4) * 0.21
     );
-    const waterVapor = Math.max(terrainKind === "water" ? 0.55 : 0.15, 0.75 * cloudCover);
-    const moisture = terrainKind === "water"
+    const waterVapor = Math.max(belowSeaLevel ? 0.55 : 0.15, 0.75 * cloudCover);
+    const moisture = belowSeaLevel
       ? 1
       : clamp01(0.08 + Math.max(0, SEA_LEVEL + 0.26 - elevation) * 1.6 + geology * 0.08);
-    const initialVegetation = terrainKind === "water"
+    const initialVegetation = belowSeaLevel
       ? 0
       : clamp01(Math.max(0, moisture - 0.18) * 0.72 + vegetationNoise * 0.12 + geology * 0.06);
     const vegetation = limitVegetation(geology, initialVegetation);
@@ -475,7 +474,6 @@ function createInitialPlanetEnvironment(
     const wind = windGeometry(cell, cells, geometry.faces, corners);
     return {
       ...cell,
-      terrainKind,
       elevation,
       baseFertility: fertility,
       fertility,

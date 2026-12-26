@@ -1,8 +1,8 @@
 import { Data3DTexture, BufferGeometry, Raycaster, Vector3 } from "three/webgpu";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { describe, expect, it } from "vitest";
-import { createGoldbergMesh } from "../sim/goldberg";
-import { setCellTerrainKind } from "../editor/planetEditor";
+import { createGoldbergMesh, SEA_LEVEL } from "../sim/goldberg";
+import { editElevation } from "../editor/planetEditor";
 import { SOIL_RETENTION } from "../sim/surfaceWater";
 import { SURFACE_RADIUS, PlanetSurface } from "./PlanetSurface";
 
@@ -140,7 +140,7 @@ describe("PlanetSurface", () => {
       const ground = land.position.array.slice();
       const normals = land.normal.array.slice();
       for (const kind of ["water", "land"] as const) {
-        const cell = cells.find(c => c.terrainKind === kind)!;
+        const cell = cells.find(c => (c.elevation < SEA_LEVEL) === (kind === "water"))!;
         const direction = new Vector3(...mesh.geometry.faces[cell.id].normal);
         const ray = new Raycaster(direction.clone().multiplyScalar(3), direction.clone().negate());
         const front = () => ray.intersectObjects([surface.landMesh, surface.waterMesh])[0].object;
@@ -218,7 +218,7 @@ describe("PlanetSurface", () => {
     const surface = new PlanetSurface(mesh, new Data3DTexture());
     for (const kind of ["land", "water"] as const) {
       surface.sync(mesh.cells.map(c => ({
-        ...c, terrainKind: kind, elevation: kind === "land" ? 0.5 : 0.2,
+        ...c, elevation: kind === "land" ? 0.5 : 0.2,
         waterVolume: kind === "water" ? c.area * (SOIL_RETENTION + 0.1) : 0
       })));
       const geometry = (kind === "land" ? surface.landMesh : surface.waterMesh).geometry;
@@ -305,7 +305,7 @@ describe("PlanetSurface", () => {
     const mesh = createGoldbergMesh(2);
     const surface = new PlanetSurface(mesh, new Data3DTexture());
     try {
-      surface.sync(mesh.cells.map(c => ({ ...c, terrainKind: "land", elevation: 0.5 })));
+      surface.sync(mesh.cells.map(c => ({ ...c, elevation: 0.5 })));
       const land = surface.landMesh.geometry;
       const water = surface.waterMesh.geometry;
       const shared = sharedWater(water).index!.array;
@@ -362,7 +362,7 @@ describe("PlanetSurface", () => {
     const surface = new PlanetSurface(mesh, new Data3DTexture());
     try {
       const land = mesh.cells.map(cell => ({
-        ...cell, terrainKind: "land" as const, elevation: 0.5, vegetation: 0.25, moisture: 0.75
+        ...cell, elevation: 0.5, vegetation: 0.25, moisture: 0.75
       }));
       surface.sync(land);
       const cover = surface.landMesh.geometry.attributes.groundCover;
@@ -371,7 +371,10 @@ describe("PlanetSurface", () => {
         expect(cover.getY(i)).toBe(0.75);
       }
       const lake = land.find(cell => cell.isPentagon)!;
-      surface.sync(setCellTerrainKind(land, lake.id, "water"));
+      lake.vegetation = 0;
+      lake.moisture = 1;
+      lake.waterVolume = lake.area * (SOIL_RETENTION + 0.1);
+      surface.sync(land);
       expect(cover.getX(lake.id)).toBe(0);
       for (const vertex of mesh.geometry.faces[lake.id].vertexIndices) {
         expect(cover.getX(land.length + vertex)).toBeCloseTo(0.5 / 3);
@@ -404,7 +407,7 @@ describe("PlanetSurface", () => {
     const mesh = createGoldbergMesh();
     const surface = new PlanetSurface(mesh, new Data3DTexture());
     try {
-      const cells = mesh.cells.map(c => ({ ...c, terrainKind: "land" as const, elevation: 0.4, waterVolume: 0 }));
+      const cells = mesh.cells.map(c => ({ ...c, elevation: 0.4, waterVolume: 0 }));
       const peak = cells.find(c => c.isPentagon === isPentagon)!;
       const face = mesh.geometry.faces[peak.id];
       const tangent = new Vector3(...face.tangent).normalize();
@@ -440,7 +443,9 @@ describe("PlanetSurface", () => {
     const normal = new Vector3(...mesh.geometry.faces[id].normal);
     const ray = new Raycaster(normal.clone().multiplyScalar(3), normal.clone().negate());
     for (const kind of ["water", "land"] as const) {
-      const cells = setCellTerrainKind(mesh.cells, id, kind);
+      const cell = mesh.cells[id];
+      cell.waterVolume = kind === "water" ? cell.area * (SOIL_RETENTION + 0.1) : 0;
+      const cells = editElevation(mesh.cells, id, kind === "water" ? "raise" : "lower");
       expect(surface.sync(cells)).toBe(true);
       expect(surface.sync(cells)).toBe(false);
       const hit = ray.intersectObjects([surface.landMesh, surface.waterMesh])[0];
@@ -455,20 +460,20 @@ describe("PlanetSurface", () => {
   it("ペイントで隣接セルの斜面が変わると植生の接地点も更新する", () => {
     const mesh = createGoldbergMesh();
     const surface = new PlanetSurface(mesh, new Data3DTexture());
-    const cells = mesh.cells.map(c => ({ ...c, terrainKind: "land" as const, elevation: 0.7 }));
+    const cells = mesh.cells.map(c => ({ ...c, elevation: 0.7 }));
     const neighbor = cells[0].neighbors[0];
     const direction = new Vector3(...mesh.geometry.faces[0].normal)
       .lerp(new Vector3(...mesh.geometry.faces[neighbor].normal), 0.4).normalize();
     surface.sync(cells);
     const before = surface.vegetationRadius(0, 1, direction);
-    surface.sync(setCellTerrainKind(cells, neighbor, "water"));
+    surface.sync(editElevation(cells, neighbor, "lower"));
     expect(surface.vegetationRadius(0, 1, direction)).toBeLessThan(before);
     surface.dispose();
   });
 
   it("隣接した高地の共有辺が独立峰の裾より高くなる", () => {
     const mesh = createGoldbergMesh();
-    const cells = mesh.cells.map(c => ({ ...c, terrainKind: "land" as const, elevation: 0.4 }));
+    const cells = mesh.cells.map(c => ({ ...c, elevation: 0.4 }));
     const surface = new PlanetSurface(mesh, new Data3DTexture());
     cells[0].elevation = 0.95;
     surface.sync(cells);
