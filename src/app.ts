@@ -44,8 +44,7 @@ class AppController {
     this.appState = {
       cells: randomizeCellState(this.meshData, 0.5),
       speed: DEFAULT_STEPS_PER_SECOND,
-      pausedByUser: false,
-      pausedByPaint: false,
+      isPlaying: true,
       isPaintMode: false,
       brush: "raise",
       selectedCellId: null
@@ -87,11 +86,9 @@ class AppController {
   }
 
   private buildHudState(): HudState {
-    const isPlaying = !this.appState.pausedByUser && !this.appState.pausedByPaint;
-
     return {
       isPaintMode: this.appState.isPaintMode,
-      isPlaying,
+      isPlaying: this.appState.isPlaying,
       speed: this.appState.speed,
       brush: this.appState.brush,
       selectedCellSummary: buildSelectedCellSummary(
@@ -122,12 +119,7 @@ class AppController {
   }
 
   private setPaintMode(enabled: boolean) {
-    if (enabled) {
-      this.clock.pause();
-      this.view.flushCellUpdates();
-    }
     this.appState.isPaintMode = enabled;
-    this.appState.pausedByPaint = enabled;
     this.paintedCells.clear();
     this.view.setControlsEnabled(!enabled);
     this.refreshHud();
@@ -165,8 +157,8 @@ class AppController {
     return {
       getIsPaintMode: () => this.appState.isPaintMode,
       onTogglePlay: () => {
-        this.appState.pausedByUser = !this.appState.pausedByUser;
-        if (this.appState.pausedByUser) {
+        this.appState.isPlaying = !this.appState.isPlaying;
+        if (!this.appState.isPlaying) {
           this.clock.pause();
           this.view.flushCellUpdates();
         }
@@ -257,9 +249,7 @@ class AppController {
       return;
     }
 
-    const isPlaying = !this.appState.pausedByUser && !this.appState.pausedByPaint;
-
-    if (isPlaying && this.clock.advance(timestamp, this.appState.speed)) {
+    if (this.appState.isPlaying && this.clock.advance(timestamp, this.appState.speed)) {
       this.step("staged");
     }
 

@@ -16,8 +16,6 @@ export function updateHud(elements: AppElements, hudState: HudState) {
   elements.speedStat.textContent = String(speed);
   elements.viewModeButton.setAttribute("aria-pressed", String(!isPaintMode));
   elements.paintModeButton.setAttribute("aria-pressed", String(isPaintMode));
-  elements.toggleButton.disabled = isPaintMode;
-  elements.speedSlider.disabled = isPaintMode;
   elements.speedSlider.value = String(speed);
   elements.toggleButton.textContent = isPlaying ? "Pause" : "Play";
 

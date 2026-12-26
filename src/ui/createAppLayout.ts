@@ -49,7 +49,7 @@ export function createAppLayout(
           <div><dt>Select / deselect</dt><dd>Click</dd></div>
           <div><dt>Paint</dt><dd>Click or drag</dd></div>
         </dl>
-        <p>Raise and Lower change elevation by 0.05 per stroke. Paint pauses playback and locks the camera. Randomize resets terrain edits.</p>
+        <p>Raise and Lower change elevation by 0.05 per stroke. Paint locks the camera. You can edit while playing or paused. Randomize resets terrain edits.</p>
         <h2>Mesh details</h2>
         <dl>
           <div><dt>Cells</dt><dd data-stat="cells">${data.cellCount}</dd></div>

@@ -34,7 +34,11 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: {
+        ...devices['Desktop Chrome'],
+        // Match the OGP capture path for GPU-heavy planet rendering on macOS.
+        launchOptions: process.platform === 'darwin' ? { args: ['--use-angle=metal'] } : {}
+      },
     },
 
     // {

@@ -193,9 +193,31 @@ test('ペイントモード中のドラッグではカメラが回転しない',
   expect(after).toEqual(before);
 });
 
+test('Paint と View を切り替えても再生状態と速度を維持する', async ({ page }) => {
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const speed = page.getByRole('slider', { name: 'Steps per second' });
+  await clickControl(button('Paint'));
+  await expect(button('Pause')).toBeEnabled();
+  await expect(speed).toBeEnabled();
+  await speed.press('End');
+  await expect(page.locator('[data-stat="speed"]')).toHaveText('24');
+  await clickControl(button('Pause'));
+  await clickControl(button('Step'));
+  await expect(button('Play')).toBeEnabled();
+  await clickControl(button('View'));
+  await expect(button('Play')).toBeEnabled();
+  await clickControl(button('Paint'));
+  await clickControl(button('Play'));
+  await clickControl(button('View'));
+  await expect(button('Pause')).toBeEnabled();
+  await expect(speed).toHaveValue('24');
+});
+
 test('Raise と Lower は同じセルの標高をストロークごとに 0.05 ずつ変える', async ({ page }) => {
   await page.goto('/');
   await clickControl(page.getByRole('button', { name: 'Paint' }));
+  await clickControl(page.getByRole('button', { name: 'Pause' }));
   const point = await page.evaluate(() => window.__goldbergTestState?.getInteractiveCanvasPoint());
   if (!point) throw new Error('No cell available for painting.');
 

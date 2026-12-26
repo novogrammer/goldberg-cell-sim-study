@@ -73,8 +73,8 @@ describe("updateHud", () => {
     expect(elements.toggleButton.textContent).toBe("Play");
     expect(elements.viewModeButton.getAttribute("aria-pressed")).toBe("false");
     expect(elements.paintModeButton.getAttribute("aria-pressed")).toBe("true");
-    expect(elements.toggleButton.disabled).toBe(true);
-    expect(elements.speedSlider.disabled).toBe(true);
+    expect(elements.toggleButton.disabled).toBe(false);
+    expect(elements.speedSlider.disabled).toBe(false);
     expect(elements.speedSlider.value).toBe("9");
     expect(elements.viewportSelectionCard.hidden).toBe(false);
     expect(elements.brushGroup.hidden).toBe(false);
