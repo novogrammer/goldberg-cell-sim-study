@@ -230,11 +230,11 @@ test('Raise と Lower は同じセルの標高をストロークごとに 0.05 �
   const vegetation = await page.locator('[data-stat="vegetation"]').textContent();
   await clickControl(lower);
   await page.evaluate(p => window.__goldbergTestState?.paintStroke([p, p, p]), point);
-  await expect(elevation).toHaveText((raised - 0.05).toFixed(2));
+  await expect(elevation).toHaveText((raised - 0.05).toFixed(6));
   await expect(page.locator('[data-stat="selected"]')).toHaveText('Cell ' + point.cellId);
   await clickControl(raise);
   await page.evaluate(p => window.__goldbergTestState?.paintStroke([p]), point);
-  await expect(elevation).toHaveText(raised.toFixed(2));
+  await expect(elevation).toHaveText(raised.toFixed(6));
   expect(await page.locator('[data-stat="vegetation"]').textContent()).toBe(vegetation);
 });
 

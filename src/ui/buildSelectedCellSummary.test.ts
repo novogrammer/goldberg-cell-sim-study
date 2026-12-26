@@ -58,16 +58,26 @@ describe("buildSelectedCellSummary", () => {
 
     expect(buildSelectedCellSummary(cells, 0)).toEqual({
       cellId: 0,
+      elevation: "0.500000",
       waterDepth: "0.000000",
+      waterLevel: "0.500000",
       moisture: "0.34",
       vegetation: "0.68",
       waterAdjacency: "1.00",
       fertility: "0.50 +0.41",
-      elevation: "0.50",
       cloudCover: "0.79",
       waterVapor: "0.43",
       geology: "0.23"
     });
+  });
+
+  it("標高と水深が違っても水位が等しいセルを同じ値で表示する", () => {
+    const cells = [
+      createCell({ elevation: 0.1, waterVolume: 0.06, moisture: 1 }),
+      createCell({ id: 1, elevation: 0, waterVolume: 0.16, moisture: 1 })
+    ];
+    expect(buildSelectedCellSummary(cells, 0)?.waterLevel).toBe("0.150000");
+    expect(buildSelectedCellSummary(cells, 1)?.waterLevel).toBe("0.150000");
   });
 
   it("標高を変えずに地表水が現れ、水が引くと水深と隣接率を更新する", () => {

@@ -54,12 +54,13 @@ describe("updateHud", () => {
       brush: "lower",
       selectedCellSummary: {
         cellId: 7,
+        elevation: "0.200000",
         waterDepth: "0.000015",
+        waterLevel: "0.200015",
         moisture: "1.00",
         vegetation: "0.00",
         waterAdjacency: "1.00",
         fertility: "0.50",
-        elevation: "0.20",
         cloudCover: "0.37",
         waterVapor: "0.64",
         geology: "0.60"
@@ -81,9 +82,10 @@ describe("updateHud", () => {
     expect(elements.lowerButton.getAttribute("aria-pressed")).toBe("true");
     expect(elements.raiseButton.getAttribute("aria-pressed")).toBe("false");
     expect(elements.selectedStat.textContent).toBe("Cell 7");
+    expect(elements.elevationStat.textContent).toBe("0.200000");
     expect(elements.waterDepthStat.textContent).toBe("0.000015");
+    expect(elements.waterLevelStat.textContent).toBe("0.200015");
     expect(elements.cloudCoverStat.textContent).toBe("0.37");
     expect(elements.waterVaporStat.textContent).toBe("0.64");
-    expect(elements.elevationStat.textContent).toBe("0.20");
   });
 });

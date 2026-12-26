@@ -81,12 +81,13 @@ export function createAppLayout(
           </button>
         </div>
         <dl>
+          <div><dt>Elevation</dt><dd data-stat="elevation"></dd></div>
           <div><dt>Water Depth</dt><dd data-stat="water-depth"></dd></div>
+          <div><dt>Water Level</dt><dd data-stat="water-level"></dd></div>
           <div><dt>Moisture</dt><dd data-stat="moisture"></dd></div>
           <div><dt>Vegetation</dt><dd data-stat="vegetation"></dd></div>
           <div><dt>Water Adj.</dt><dd data-stat="water-adj"></dd></div>
           <div><dt>Fertility</dt><dd data-stat="fertility"></dd></div>
-          <div><dt>Elevation</dt><dd data-stat="elevation"></dd></div>
           <div><dt>Geology</dt><dd data-stat="geology"></dd></div>
           <div><dt>Cloud Cover</dt><dd data-stat="cloud-cover"></dd></div>
           <div><dt>Water Vapor</dt><dd data-stat="water-vapor"></dd></div>
@@ -110,12 +111,13 @@ export function createAppLayout(
   const speedSlider = root.querySelector<HTMLInputElement>("[data-action='speed']");
   const viewportSelectionCard = root.querySelector<HTMLElement>(".viewport-selection-card");
   const selectedStat = root.querySelector<HTMLElement>("[data-stat='selected']");
+  const elevationStat = root.querySelector<HTMLElement>("[data-stat='elevation']");
   const waterDepthStat = root.querySelector<HTMLElement>("[data-stat='water-depth']");
+  const waterLevelStat = root.querySelector<HTMLElement>("[data-stat='water-level']");
   const moistureStat = root.querySelector<HTMLElement>("[data-stat='moisture']");
   const vegetationStat = root.querySelector<HTMLElement>("[data-stat='vegetation']");
   const waterAdjStat = root.querySelector<HTMLElement>("[data-stat='water-adj']");
   const fertilityStat = root.querySelector<HTMLElement>("[data-stat='fertility']");
-  const elevationStat = root.querySelector<HTMLElement>("[data-stat='elevation']");
   const cloudCoverStat = root.querySelector<HTMLElement>("[data-stat='cloud-cover']");
   const waterVaporStat = root.querySelector<HTMLElement>("[data-stat='water-vapor']");
   const geologyStat = root.querySelector<HTMLElement>("[data-stat='geology']");
@@ -136,12 +138,13 @@ export function createAppLayout(
     !speedSlider ||
     !viewportSelectionCard ||
     !selectedStat ||
+    !elevationStat ||
     !waterDepthStat ||
+    !waterLevelStat ||
     !moistureStat ||
     !vegetationStat ||
     !waterAdjStat ||
     !fertilityStat ||
-    !elevationStat ||
     !cloudCoverStat ||
     !waterVaporStat ||
     !geologyStat
@@ -165,12 +168,13 @@ export function createAppLayout(
     speedSlider,
     viewportSelectionCard,
     selectedStat,
+    elevationStat,
     waterDepthStat,
+    waterLevelStat,
     moistureStat,
     vegetationStat,
     waterAdjStat,
     fertilityStat,
-    elevationStat,
     cloudCoverStat,
     waterVaporStat,
     geologyStat

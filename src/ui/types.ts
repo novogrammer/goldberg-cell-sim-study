@@ -2,12 +2,13 @@ import type { ElevationBrush } from "../types";
 
 export interface SelectedCellSummary {
   cellId: number;
+  elevation: string;
   waterDepth: string;
+  waterLevel: string;
   moisture: string;
   vegetation: string;
   waterAdjacency: string;
   fertility: string;
-  elevation: string;
   cloudCover: string;
   waterVapor: string;
   geology: string;
@@ -37,12 +38,13 @@ export interface AppElements {
   speedSlider: HTMLInputElement;
   viewportSelectionCard: HTMLElement;
   selectedStat: HTMLElement;
+  elevationStat: HTMLElement;
   waterDepthStat: HTMLElement;
+  waterLevelStat: HTMLElement;
   moistureStat: HTMLElement;
   vegetationStat: HTMLElement;
   waterAdjStat: HTMLElement;
   fertilityStat: HTMLElement;
-  elevationStat: HTMLElement;
   cloudCoverStat: HTMLElement;
   waterVaporStat: HTMLElement;
   geologyStat: HTMLElement;

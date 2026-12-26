@@ -31,12 +31,13 @@ export function buildSelectedCellSummary(
   const waterAdjacency = getAdjacentWaterInfluence(selectedCell, cells);
   return {
     cellId: selectedCellId,
+    elevation: selectedCell.elevation.toFixed(6),
     waterDepth: depth > 0 && depth < 0.000001 ? "<0.000001" : depth.toFixed(6),
+    waterLevel: (selectedCell.elevation + depth).toFixed(6),
     moisture: selectedCell.moisture.toFixed(2),
     vegetation: selectedCell.vegetation.toFixed(2),
     waterAdjacency: waterAdjacency.toFixed(2),
     fertility: formatFertility(selectedCell),
-    elevation: selectedCell.elevation.toFixed(2),
     cloudCover: selectedCell.cloudCover.toFixed(2),
     waterVapor: selectedCell.waterVapor.toFixed(2),
     geology: selectedCell.geology.toFixed(2)

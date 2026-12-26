@@ -22,12 +22,13 @@ export function updateHud(elements: AppElements, hudState: HudState) {
   elements.viewportSelectionCard.hidden = !selectedCellSummary;
   if (!selectedCellSummary) return;
   elements.selectedStat.textContent = `Cell ${selectedCellSummary.cellId}`;
+  elements.elevationStat.textContent = selectedCellSummary.elevation;
   elements.waterDepthStat.textContent = selectedCellSummary.waterDepth;
+  elements.waterLevelStat.textContent = selectedCellSummary.waterLevel;
   elements.moistureStat.textContent = selectedCellSummary.moisture;
   elements.vegetationStat.textContent = selectedCellSummary.vegetation;
   elements.waterAdjStat.textContent = selectedCellSummary.waterAdjacency;
   elements.fertilityStat.textContent = selectedCellSummary.fertility;
-  elements.elevationStat.textContent = selectedCellSummary.elevation;
   elements.cloudCoverStat.textContent = selectedCellSummary.cloudCover;
   elements.waterVaporStat.textContent = selectedCellSummary.waterVapor;
   elements.geologyStat.textContent = selectedCellSummary.geology;
