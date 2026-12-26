@@ -17,7 +17,7 @@ body, h1, h2, dl, dd { margin: 0; }
 .viewport { position: absolute; inset: 0; }
 .viewport > canvas { display: block; width: 100%; height: 100%; cursor: grab; }
 .viewport > canvas:active { cursor: grabbing; }
-[data-mode="paint"] canvas { cursor: crosshair; }
+[data-mode="paint"] canvas { cursor: crosshair; touch-action: none; }
 
 .app-shell svg {
   width: 19px;

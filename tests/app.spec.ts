@@ -237,3 +237,19 @@ test('Raise と Lower は同じセルの標高をストロークごとに 0.05 �
   await expect(elevation).toHaveText(raised.toFixed(2));
   expect(await page.locator('[data-stat="vegetation"]').textContent()).toBe(vegetation);
 });
+
+test('停止中も押し続けると隆起し、離すと止まる', async ({ page }) => {
+  await page.goto('/');
+  await clickControl(page.getByRole('button', { name: 'Pause' }));
+  await clickControl(page.getByRole('button', { name: 'Paint' }));
+  const { centerX, centerY } = await getCanvasCenter(page);
+  const elevation = page.locator('[data-stat="elevation"]');
+  await page.mouse.move(centerX, centerY);
+  await page.mouse.down();
+  const start = Number(await elevation.textContent());
+  await expect.poll(async () => Number(await elevation.textContent())).toBeGreaterThan(start);
+  await page.mouse.up();
+  const end = await elevation.textContent();
+  await page.waitForTimeout(350);
+  expect(await elevation.textContent()).toBe(end);
+});

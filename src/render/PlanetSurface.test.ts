@@ -445,7 +445,7 @@ describe("PlanetSurface", () => {
     for (const kind of ["water", "land"] as const) {
       const cell = mesh.cells[id];
       cell.waterVolume = kind === "water" ? cell.area * (SOIL_RETENTION + 0.1) : 0;
-      const cells = editElevation(mesh.cells, id, kind === "water" ? "raise" : "lower");
+      const cells = editElevation(mesh.cells, [id], kind === "water" ? "raise" : "lower");
       expect(surface.sync(cells)).toBe(true);
       expect(surface.sync(cells)).toBe(false);
       const hit = ray.intersectObjects([surface.landMesh, surface.waterMesh])[0];
@@ -466,7 +466,7 @@ describe("PlanetSurface", () => {
       .lerp(new Vector3(...mesh.geometry.faces[neighbor].normal), 0.4).normalize();
     surface.sync(cells);
     const before = surface.vegetationRadius(0, 1, direction);
-    surface.sync(editElevation(cells, neighbor, "lower"));
+    surface.sync(editElevation(cells, [neighbor], "lower"));
     expect(surface.vegetationRadius(0, 1, direction)).toBeLessThan(before);
     surface.dispose();
   });

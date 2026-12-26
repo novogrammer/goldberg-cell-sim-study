@@ -1,7 +1,8 @@
 import "./style.css";
 
 import type { AppState } from "./appState";
-import { editElevation, toggleSelectedCell } from "./editor/planetEditor";
+import { PaintStroke } from "./editor/PaintStroke";
+import { toggleSelectedCell } from "./editor/planetEditor";
 import { createSimulationView } from "./render/createSimulationView";
 import { createGoldbergMesh, randomizeCellState } from "./sim/goldberg";
 import { DEFAULT_RULE_CONFIG, stepSimulation } from "./sim/simulation";
@@ -35,7 +36,7 @@ class AppController {
   private readonly meshData: GoldbergMeshData;
   private readonly view: ReturnType<typeof createSimulationView>;
   private readonly clock = new SimulationClock();
-  private readonly paintedCells = new Set<number>();
+  private stroke: PaintStroke | null = null;
   private windAngle = 0;
   private isDisposed = false;
 
@@ -120,37 +121,42 @@ class AppController {
 
   private setPaintMode(enabled: boolean) {
     this.appState.isPaintMode = enabled;
-    this.paintedCells.clear();
+    this.stroke = null;
     this.view.setControlsEnabled(!enabled);
     this.refreshHud();
   }
 
   private setBrush(brush: ElevationBrush) {
+    this.stroke = null;
     this.appState.brush = brush;
     this.refreshHud();
   }
 
   private paintAtClientPoint(clientX: number, clientY: number) {
-    const id = this.view.pickCellAtClientPoint(clientX, clientY);
-    if (id === null || this.paintedCells.has(id)) return;
-    this.paintedCells.add(id);
-
-    const cells = editElevation(this.appState.cells, id, this.appState.brush);
-    this.appState.selectedCellId = id;
-    this.view.setSelectedCell(id);
-    if (cells === this.appState.cells) {
-      this.refreshHud();
-      return;
+    if (!this.stroke) return;
+    const { cells, id } = this.stroke.move(this.appState.cells, clientX, clientY, performance.now(),
+      (x, y) => this.view.pickCellAtClientPoint(x, y));
+    this.view.setHoveredCell(id, this.appState.brush);
+    if (id !== null && id !== this.appState.selectedCellId) {
+      this.appState.selectedCellId = id;
+      this.view.setSelectedCell(id);
+      if (cells === this.appState.cells) this.refreshHud();
     }
-    this.syncScene(cells);
+    if (cells !== this.appState.cells) this.syncScene(cells);
+  }
+
+  private updateHold() {
+    if (!this.stroke) return;
+    const cells = this.stroke.repeat(this.appState.cells, performance.now());
+    if (cells !== this.appState.cells) this.syncScene(cells);
   }
 
   private paintStroke(points: Array<{ x: number; y: number }>) {
-    this.paintedCells.clear();
+    this.stroke = new PaintStroke(this.appState.brush);
     for (const point of points) {
       this.paintAtClientPoint(point.x, point.y);
     }
-    this.paintedCells.clear();
+    this.stroke = null;
   }
 
   private buildEventHandlers(): Parameters<typeof bindAppEvents>[2] {
@@ -172,6 +178,7 @@ class AppController {
         this.step("immediate");
       },
       onRandomize: () => {
+        this.stroke = null;
         this.clock.reset();
         this.windAngle = 0;
         this.syncScene(randomizeCellState(this.meshData, Math.random() * 1000));
@@ -184,20 +191,21 @@ class AppController {
         this.refreshHud();
       },
       onCanvasHover: (clientX, clientY) => {
-        this.view.setHoveredFromClientPoint(clientX, clientY);
+        const id = this.view.pickCellAtClientPoint(clientX, clientY);
+        this.view.setHoveredCell(id, this.appState.isPaintMode ? this.appState.brush : null);
       },
       onCanvasLeave: () => {
-        this.view.clearHoveredCell();
+        this.view.setHoveredCell(null, null);
       },
       onCanvasPaintStart: (clientX, clientY) => {
-        this.paintedCells.clear();
+        this.stroke = new PaintStroke(this.appState.brush);
         this.paintAtClientPoint(clientX, clientY);
       },
       onCanvasPaintMove: (clientX, clientY) => {
         this.paintAtClientPoint(clientX, clientY);
       },
       onCanvasPaintEnd: () => {
-        this.paintedCells.clear();
+        this.stroke = null;
       },
       onDeselect: () => {
         this.appState.selectedCellId = null;
@@ -253,6 +261,7 @@ class AppController {
       this.step("staged");
     }
 
+    if (this.stroke) this.updateHold();
     this.view.render(this.clock.rotationAngle);
   }
 }

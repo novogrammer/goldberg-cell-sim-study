@@ -192,6 +192,22 @@ describe("bindAppEvents", () => {
     cleanup();
   });
 
+  it.each(["blur", "pointercancel", "lostpointercapture"])("%s で長押しを終了する", type => {
+    const elements = createElements();
+    const canvas = document.createElement("canvas");
+    attachPointerCaptureStubs(canvas);
+    const handlers = createHandlers();
+    const cleanup = bindAppEvents(elements, canvas, handlers);
+    elements.paintModeButton.click();
+    canvas.dispatchEvent(createPointerEvent("pointerdown", { buttons: 1 }));
+    if (type === "blur") window.dispatchEvent(new Event(type));
+    else canvas.dispatchEvent(createPointerEvent(type, {}));
+    canvas.dispatchEvent(createPointerEvent("pointermove", { buttons: 1 }));
+    expect(handlers.onCanvasPaintEnd).toHaveBeenCalledTimes(1);
+    expect(handlers.onCanvasPaintMove).not.toHaveBeenCalled();
+    cleanup();
+  });
+
   it("外部で変更された paint mode を次の pointer 操作から参照する", () => {
     const elements = createElements();
     const canvas = document.createElement("canvas");

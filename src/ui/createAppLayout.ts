@@ -47,9 +47,9 @@ export function createAppLayout(
           <div><dt>Orbit</dt><dd>Drag</dd></div>
           <div><dt>Zoom</dt><dd>Scroll</dd></div>
           <div><dt>Select / deselect</dt><dd>Click</dd></div>
-          <div><dt>Paint</dt><dd>Click or drag</dd></div>
+          <div><dt>Paint</dt><dd>Click, hold or drag</dd></div>
         </dl>
-        <p>Raise and Lower change elevation by 0.05 per stroke. Paint locks the camera. You can edit while playing or paused. Randomize resets terrain edits.</p>
+        <p>Click to raise or lower by 0.05. Hold to repeat, or drag across cells. Paint locks the camera. You can edit while playing or paused. Randomize resets terrain edits.</p>
         <h2>Mesh details</h2>
         <dl>
           <div><dt>Cells</dt><dd data-stat="cells">${data.cellCount}</dd></div>

@@ -159,7 +159,7 @@ hover、クリック、ペイントでは、カメラからのレイを惑星の
 
 地形と水面に対して raycast し、手前の三角形の `faceIndex` から元のセル ID を得ます。両メッシュの三角形の並びは同一です。湖岸と選択位置がずれないよう、水面の波は頂点位置を動かさずに表現します。
 
-[SurfaceSelectionOverlay](../src/render/SurfaceSelectionOverlay.ts) は地表または水面の少し上に、セルの境界に沿った閉じた折れ線を描きます。選択中のセルでは hover の線を隠します。
+[SurfaceSelectionOverlay](../src/render/SurfaceSelectionOverlay.ts) は地表または水面の少し上に、セルの境界に沿った閉じた折れ線を描きます。View では選択中のセルで hover の線を隠します。Paint では Raise をオレンジ、Lower を水色で表示し、選択枠と重なる場合はブラシの色を優先します。
 
 ## Test Hook
 

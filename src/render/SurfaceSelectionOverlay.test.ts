@@ -16,7 +16,14 @@ it("選択中の hover は隠し、五角形と六角形の地表に沿って輪
   overlay.setSelectedCell(pentagon);
   expect(overlay.hoverMesh.visible).toBe(false);
   expect(overlay.selectedMesh.geometry.attributes.position.count).toBe(21);
+  overlay.setHoveredCell(pentagon, "raise");
+  expect(overlay.hoverMesh.material.color.getHexString()).toBe("ffad52");
+  expect(overlay.hoverMesh.visible).toBe(true);
+  expect(overlay.selectedMesh.visible).toBe(false);
+  overlay.setHoveredCell(pentagon, "lower");
+  expect(overlay.hoverMesh.material.color.getHexString()).toBe("54dcff");
   overlay.setHoveredCell(hexagon);
+  expect(overlay.hoverMesh.material.color.getHexString()).toBe("e1ff8a");
   expect(overlay.hoverMesh.geometry.attributes.position.count).toBe(25);
   expect(overlay.hoverMesh.visible).toBe(true);
   expect(overlay.selectedMesh.visible).toBe(true);

@@ -37,12 +37,19 @@ class AppEventController {
     this.bindElement(this.canvasElement, "wheel", this.onWheel);
     this.bindElement(this.canvasElement, "contextmenu", this.onContextMenu);
     this.bindWindow("pointerup", this.onWindowPointerUp);
+    this.bindElement(this.canvasElement, "lostpointercapture", this.onPointerCancel);
+    this.bindWindow("blur", this.cancelInteraction);
   }
 
   dispose() {
     for (const cleanup of this.cleanupCallbacks) {
       cleanup();
     }
+  }
+
+  private cancelInteraction() {
+    this.endPainting();
+    this.endPointerInteraction();
   }
 
   private endPainting() {
@@ -101,16 +108,19 @@ class AppEventController {
   }
 
   private onPointerMove(event: PointerEvent) {
-    this.handlers.onCanvasHover(event.clientX, event.clientY);
-    if (this.handlers.getIsPaintMode()) {
-      if (
-        !this.isPointerPainting ||
-        this.activePointerId !== event.pointerId ||
-        (event.buttons & 1) === 0
-      ) {
+    if (this.isPointerPainting) {
+      if (event.pointerId !== this.activePointerId) return;
+      if ((event.buttons & 1) === 0) {
+        this.cancelInteraction();
         return;
       }
+      this.lastPointerClientX = event.clientX;
+      this.lastPointerClientY = event.clientY;
       this.handlers.onCanvasPaintMove(event.clientX, event.clientY);
+      return;
+    }
+    this.handlers.onCanvasHover(event.clientX, event.clientY);
+    if (this.handlers.getIsPaintMode()) {
       return;
     }
 
@@ -189,6 +199,9 @@ class AppEventController {
       return;
     }
 
+    if (event.clientX !== this.lastPointerClientX || event.clientY !== this.lastPointerClientY) {
+      this.handlers.onCanvasPaintMove(event.clientX, event.clientY);
+    }
     this.endPainting();
     this.endPointerInteraction(event.pointerId);
   }
@@ -198,8 +211,7 @@ class AppEventController {
       return;
     }
 
-    this.endPainting();
-    this.endPointerInteraction(event.pointerId);
+    this.cancelInteraction();
   }
 
   private onWindowPointerUp(event: PointerEvent) {

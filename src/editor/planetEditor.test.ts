@@ -36,7 +36,7 @@ describe("planetEditor", () => {
     const cells = [2, 0, 3, null].map((targetId, id) => createCell({
       id, surfaceOutflow: targetId === null ? null : { targetId, volume: 0.001 }
     }));
-    const next = editElevation(cells, 0, "lower");
+    const next = editElevation(cells, [0], "lower");
     expect(next[0].surfaceOutflow).toBeNull();
     expect(next[1].surfaceOutflow).toBeNull();
     expect(next[2]).toBe(cells[2]);
@@ -47,16 +47,16 @@ describe("planetEditor", () => {
     const cell = createCell({
       elevation: 0.32, fertility: 0.25, baseFertility: 0.3, cloudCover: 0.7, waterVapor: 0.8
     });
-    const lowered = editElevation([cell], 0, "lower");
+    const lowered = editElevation([cell], [0], "lower");
     expect(lowered[0]).toEqual({ ...cell, elevation: 0.27 });
-    expect(editElevation(lowered, 0, "raise")[0]).toEqual(cell);
+    expect(editElevation(lowered, [0], "raise")[0]).toEqual(cell);
   });
 
   it("水底を隆起させても地表水を取り除かない", () => {
     const lake = createCell({
       elevation: 0.25, waterVolume: 0.06, moisture: 1, nextMoisture: 1
     });
-    const raised = editElevation([lake], 0, "raise");
+    const raised = editElevation([lake], [0], "raise");
     expect(raised[0]).toEqual({ ...lake, elevation: 0.3 });
     expect(lake.elevation).toBe(0.25);
   });
@@ -65,10 +65,10 @@ describe("planetEditor", () => {
     ["raise", 0.98, 1],
     ["lower", 0.02, 0]
   ] as const)("%s は限界で止まり、変化がなければ流出記録を保つ", (brush, elevation, limit) => {
-    const next = editElevation([createCell({ elevation })], 0, brush);
+    const next = editElevation([createCell({ elevation })], [0], brush);
     expect(next[0].elevation).toBe(limit);
     next[0].surfaceOutflow = { targetId: 1, volume: 0.001 };
-    expect(editElevation(next, 0, brush)).toBe(next);
+    expect(editElevation(next, [0], brush)).toBe(next);
   });
 
   it("同じセルを選ぶと選択解除する", () => {

@@ -24,7 +24,7 @@ import {
 } from "./cellVegetationAppearance";
 import { SurfaceSelectionOverlay } from "./SurfaceSelectionOverlay";
 import { VegetationInstances } from "./VegetationInstances";
-import type { Cell, GoldbergMeshData } from "../types";
+import type { Cell, ElevationBrush, GoldbergMeshData } from "../types";
 
 type AnimationLoopCallback = ((time: number, frame?: XRFrame) => void) | null;
 
@@ -40,7 +40,7 @@ export interface SimulationScene {
   zoomCameraByDelta: (deltaY: number) => void;
   syncCameraImmediately: () => void;
   pickCellAtClientPoint: (clientX: number, clientY: number) => number | null;
-  setHoveredCell: (cellId: number | null) => void;
+  setHoveredCell: (cellId: number | null, brush: ElevationBrush | null) => void;
   setSelectedCell: (cellId: number | null) => void;
   dispose: () => void;
 }
@@ -254,8 +254,8 @@ class SimulationSceneController implements SimulationScene {
     return this.surface.pickCell(this.controls.getPlanetRay(this.pointer));
   }
 
-  setHoveredCell(cellId: number | null) {
-    this.selectionOverlay.setHoveredCell(cellId);
+  setHoveredCell(cellId: number | null, brush: ElevationBrush | null) {
+    this.selectionOverlay.setHoveredCell(cellId, brush);
   }
 
   setSelectedCell(cellId: number | null) {
