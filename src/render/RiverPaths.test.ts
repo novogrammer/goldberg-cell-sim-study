@@ -125,7 +125,9 @@ it("川幅に応じた浅瀬の色を使い、水位だけの変化で湖の水�
     const { shore, normal, bedColor, position } = rivers.mesh.geometry.attributes;
     const half = points.length / 2;
     const edge = half - 2;
-    const nearLake = (center.id < a.id ? 0 : half) + 3;
+    // 流路の中央で湖への補間を、両脇で浅瀬の水深を確認する。
+    const nearLake = (center.id < a.id ? 0 : half) + 4;
+    const bank = rivers.banks.geometry.attributes.bank;
     const narrow = shore.getY(edge);
     a.surfaceOutflow.volume *= 4;
     const wide = sync();
@@ -134,15 +136,22 @@ it("川幅に応じた浅瀬の色を使い、水位だけの変化で湖の水�
     expect(new Vector3().fromBufferAttribute(bedColor, edge))
       .toEqual(new Vector3().fromBufferAttribute(bedColor, points.length - 2));
     const dry = shore.getY(nearLake);
+    expect(shore.getY(nearLake - 1)).toBeLessThan(dry);
+    expect(shore.getY(nearLake + 1)).toBeLessThan(dry);
+    expect(bank.getX(nearLake)).toBe(1);
     const before = position.array.slice(0, points.length * 3);
     center.waterVolume = center.area * (0.01 + 0.005);
     sync();
     const shallow = shore.getY(nearLake);
     expect(shallow).toBeLessThan(dry);
     expect(shallow).toBeGreaterThan(0.005);
+    expect(bank.getX(nearLake)).toBeLessThan(1);
+    expect(bank.getX(nearLake)).toBeGreaterThan(0);
     center.waterVolume = center.area * (0.01 + 0.06);
     expect(sync()).toEqual(wide);
     expect(shore.getY(nearLake)).toBeCloseTo(0.06, 5);
+    expect(bank.getX(nearLake)).toBe(0);
+    expect(shore.getY(nearLake - 1)).toBeCloseTo(0.06, 5);
     expect(new Vector3().fromBufferAttribute(normal, nearLake).length()).toBeGreaterThan(0.9);
     center.waterVolume = 0;
     sync();
@@ -251,6 +260,35 @@ it("描画上の旧流出先だけが編集されたら実際の流出先で判�
     expect(sync()).toHaveLength(0);
     center.surfaceOutflow.volume = 2e-5 * center.area;
     expect(sync()).toHaveLength(original.length);
+  } finally {
+    rivers.dispose();
+    surface.dispose();
+  }
+});
+
+it("岸辺は川の外側で五角形との境界を共有し、根元と岸の距離は流路の消滅に追従する", () => {
+  const { a, center, rivers, surface, sync } = setup();
+  try {
+    a.waterVolume = center.waterVolume = 0;
+    a.surfaceOutflow = { targetId: center.id, volume: 0.002 };
+    const points = sync();
+    const { position } = rivers.banks.geometry.attributes;
+    const half = points.length / 2;
+    const bank = (i: number) => new Vector3().fromBufferAttribute(position, i);
+    for (let j = 0; j < 3; j++) {
+      expect(bank(half - 3 + j)).toEqual(bank(points.length - 1 - j));
+    }
+    expect(bank(half - 3).distanceTo(bank(half - 1)))
+      .toBeGreaterThan(points[half - 3].distanceTo(points[half - 1]));
+    const mid = points[half - 2].clone().normalize();
+    for (const id of [a.id, center.id]) {
+      expect(rivers.bankDistance(id, mid)).toBeLessThan(0);
+      expect(rivers.bankDistance(id, bank(half - 3).normalize())).toBeGreaterThan(0);
+    }
+    a.surfaceOutflow = null;
+    sync();
+    expect(rivers.banks.visible).toBe(false);
+    expect(rivers.bankDistance(center.id, mid)).toBe(Infinity);
   } finally {
     rivers.dispose();
     surface.dispose();

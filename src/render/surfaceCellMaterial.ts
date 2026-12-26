@@ -58,6 +58,18 @@ export function createLandSurfaceMaterial(noiseTexture: Data3DTexture) {
   return material;
 }
 
+export function createRiverBankMaterial() {
+  const material = new MeshStandardNodeMaterial({
+    transparent: true, depthWrite: false, roughness: 0.88
+  });
+  const geology = attribute("shore", "vec4").z;
+  const soil = mix(color(0x805d38), color(0x514331), smoothstep(0.15, 0.55, geology));
+  material.colorNode = color(mix(soil, color(0x666660), smoothstep(0.55, 0.85, geology)));
+  // 川の下から外縁までの勾配。下の地表を透かし、岸の外側ほど下草を残す。
+  material.opacityNode = smoothstep(0, 0.38, attribute("bank", "float")).mul(0.85);
+  return material;
+}
+
 export function createWaterSurfaceMaterial() {
   const material = new MeshStandardNodeMaterial({
     color: "#ffffff",

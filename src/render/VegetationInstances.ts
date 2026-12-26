@@ -10,6 +10,7 @@ import {
 } from "three/webgpu";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
+import type { RiverPaths } from "./RiverPaths";
 import type { PlanetSurface } from "./PlanetSurface";
 import type { Cell } from "../types";
 import {
@@ -178,7 +179,8 @@ export class VegetationInstances {
   sync(
     cells: Cell[],
     getLayout: (cellId: number) => CellVegetationLayout | undefined,
-    surface: Pick<PlanetSurface, "vegetationRadius">
+    surface: Pick<PlanetSurface, "vegetationRadius">,
+    rivers?: Pick<RiverPaths, "bankDistance">
   ) {
     syncPackedVegetationInstances(
       this.treeMesh,
@@ -186,7 +188,8 @@ export class VegetationInstances {
       cells,
       getLayout,
       surface,
-      this.weedParams
+      this.weedParams,
+      rivers
     );
     for (const mesh of [this.treeMesh, this.weedMesh]) {
       markVisibleRange(mesh.instanceMatrix, mesh.count);

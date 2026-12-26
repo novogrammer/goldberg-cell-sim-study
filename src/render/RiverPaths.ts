@@ -5,13 +5,15 @@ import {
 import { surfaceWaterDepth } from "../sim/surfaceWater";
 import type { Cell, CellFaceGeometry } from "../types";
 import { SURFACE_RADIUS, type PlanetSurface, type SurfaceSamples } from "./PlanetSurface";
-import { createWaterSurfaceMaterial } from "./surfaceCellMaterial";
+import { createRiverBankMaterial, createWaterSurfaceMaterial } from "./surfaceCellMaterial";
 
 const SEGMENTS = 24;
 const ROWS = SEGMENTS + 1;
 const FLOATS_PER_STRIP = ROWS * 9;
 const INDICES_PER_STRIP = SEGMENTS * 12;
 const LIFT = 0.001;
+const BANK_LIFT = LIFT * 0.55;
+const BANK_SCALE = 1.55;
 const FLOW_HIGH = 0.000012;
 const FLOW_LOW = 0.000008;
 const OUTLET_MARGIN = 0.00001;
@@ -41,11 +43,17 @@ function displayTarget(cell: Cell, cells: Cell[], previous: number) {
 
 interface RiverStrip extends SurfaceSamples {
   points: Float32Array;
+  banks: Float32Array;
+  // 地形の起伏に左右されない根元との距離判定用。各断面の単位方向と川の半幅。
+  channel: Float32Array;
   depths: Float32Array;
 }
 
 export class RiverPaths {
   readonly mesh = new Mesh(new BufferGeometry(), createWaterSurfaceMaterial());
+  readonly banks = new Mesh(new BufferGeometry(), createRiverBankMaterial());
+  private readonly bankPositions: Float32BufferAttribute;
+  private readonly bankStrength: Float32BufferAttribute;
   private readonly positions: Float32BufferAttribute;
   private readonly normals: Float32BufferAttribute;
   private readonly shore: Float32BufferAttribute;
@@ -98,6 +106,17 @@ export class RiverPaths {
     this.mesh.geometry.setAttribute("shore", this.shore);
     this.mesh.geometry.setAttribute("bedColor", this.bed);
     this.mesh.receiveShadow = true;
+    this.bankPositions = new Float32BufferAttribute(count * 3, 3).setUsage(DynamicDrawUsage);
+    this.bankStrength = new Float32BufferAttribute(count, 1).setUsage(DynamicDrawUsage);
+    this.banks.geometry.setIndex(this.mesh.geometry.index);
+    this.banks.geometry.setAttribute("position", this.bankPositions);
+    this.banks.geometry.setAttribute("normal", this.normals);
+    this.banks.geometry.setAttribute("shore", this.shore);
+    this.banks.geometry.setAttribute("bank", this.bankStrength);
+    this.banks.name = "RiverBanks";
+    this.banks.receiveShadow = true;
+    this.banks.frustumCulled = false;
+    this.banks.visible = false;
     this.mesh.name = "RiverPaths";
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
@@ -159,15 +178,20 @@ export class RiverPaths {
     let count = 0;
     for (const { strip } of this.paths) {
       if (!strip) continue;
-      if (changed) this.positions.array.set(strip.points, count * 3);
+      if (changed) {
+        this.positions.array.set(strip.points, count * 3);
+        this.bankPositions.array.set(strip.banks, count * 3);
+      }
       this.updateWater(strip, count);
       count += strip.points.length / 3;
     }
-    this.mesh.visible = count > 0;
-    this.mesh.geometry.setDrawRange(0, count * 3 / FLOATS_PER_STRIP * INDICES_PER_STRIP);
+    for (const mesh of [this.mesh, this.banks]) {
+      mesh.visible = count > 0;
+      mesh.geometry.setDrawRange(0, count * 3 / FLOATS_PER_STRIP * INDICES_PER_STRIP);
+    }
     if (!count) return;
-    for (const attr of [this.positions, this.normals, this.shore, this.bed]) {
-      if (attr === this.positions && !changed) continue;
+    for (const attr of [this.positions, this.bankPositions, this.bankStrength, this.normals, this.shore, this.bed]) {
+      if (!changed && (attr === this.positions || attr === this.bankPositions)) continue;
       attr.clearUpdateRanges();
       attr.addUpdateRange(0, count * attr.itemSize);
       attr.needsUpdate = true;
@@ -187,9 +211,12 @@ export class RiverPaths {
       const depth = shore[4 * a + 1] * u + shore[4 * b + 1] * v + shore[4 * c + 1] * w;
       const shade = shore[4 * a + 3] * u + shore[4 * b + 3] * v + shore[4 * c + 3] * w;
       const blend = MathUtils.smoothstep(gap, LIFT * 0.35, LIFT);
-      const riverDepth = depths[Math.floor(i / 9)];
+      const middle = i % 9 === 3;
+      const riverDepth = depths[Math.floor(i / 9)] * (middle ? 1 : 0.32);
+      const geology = shore[4 * a + 2] * u + shore[4 * b + 2] * v + shore[4 * c + 2] * w;
+      this.bankStrength.setX(start + i / 3, middle ? 1 - blend : 0);
       // 川の帯には海岸の砂色をつけない。岸の判定に使う地表との差は常に正。
-      this.shore.setXYZW(start + i / 3, LIFT, MathUtils.lerp(riverDepth, depth, blend), 0, shade);
+      this.shore.setXYZW(start + i / 3, LIFT, MathUtils.lerp(riverDepth, depth, blend), geology, shade);
       for (let k = 0; k < 3; k++) {
         const x = 3 * a + k, y = 3 * b + k, z = 3 * c + k;
         const out = start * 3 + i + k;
@@ -211,9 +238,13 @@ export class RiverPaths {
     const mid = 0.5 + 0.2 * jitter(a * this.faces.length + b);
     // 両側で同じ共有辺を使い、セルから見た左右だけを反転する。
     const sign = id === a ? 1 : -1;
-    return [-1, 0, 1].map((side, i) =>
-      this.surface.edgePoint(a, edge, mid + side * sign * offset, strip, edgeStart + i * 3)
-    );
+    return [-1, 0, 1].map((side, i) => {
+      const shift = side * sign * offset;
+      const k = edgeStart + i * 3;
+      const bank = at(mid + shift * BANK_SCALE);
+      bank.setLength(bank.length() + BANK_LIFT).toArray(strip.banks, k);
+      return this.surface.edgePoint(a, edge, mid + shift, strip, k);
+    });
   }
 
   // 浅瀬の色と波のための深さ。境界の両側で同じ川幅には同じ値を使う。
@@ -227,7 +258,9 @@ export class RiverPaths {
     if (!connections.length) return null;
     const points = new Float32Array(connections.length * FLOATS_PER_STRIP);
     const strip = {
-      points, indices: new Uint32Array(points.length), weights: new Float32Array(points.length),
+      points, banks: new Float32Array(points.length),
+      channel: new Float32Array(connections.length * ROWS * 4),
+      indices: new Uint32Array(points.length), weights: new Float32Array(points.length),
       depths: new Float32Array(connections.length * ROWS)
     };
 
@@ -243,6 +276,9 @@ export class RiverPaths {
       const edge = this.crossing(id, n, halfWidth, strip, offset + SEGMENTS * 9);
       strip.depths[offset / 9 + SEGMENTS] = this.visualDepth(halfWidth);
       const end = edge[1].clone().normalize();
+      const channelStart = offset / 9 * 4;
+      end.toArray(strip.channel, channelStart + SEGMENTS * 4);
+      strip.channel[channelStart + SEGMENTS * 4 + 3] = halfWidth;
       const length = hub.distanceTo(end);
       // 中心から境界へ両側を描く。本流の入口・出口では接線を反転する。
       const startDir = n === main ? tangent.clone().negate() : tangent.clone();
@@ -265,9 +301,15 @@ export class RiverPaths {
         const width = trunk ? junctionWidth + (halfWidth - junctionWidth) * t
           : halfWidth * Math.min(1, t * (joined ? 6 : 2));
         strip.depths[offset / 9] = this.visualDepth(width);
+        point.toArray(strip.channel, channelStart + i * 4);
+        strip.channel[channelStart + i * 4 + 3] = width;
         for (let j = -1; j <= 1; j++) {
           vertex.copy(point).addScaledVector(side, j * width / SURFACE_RADIUS).normalize();
           vertex.toArray(points, offset);
+          if (j !== 0) {
+            vertex.copy(point).addScaledVector(side, j * width * BANK_SCALE / SURFACE_RADIUS)
+              .normalize().toArray(strip.banks, offset);
+          }
           offset += 3;
         }
       }
@@ -275,7 +317,14 @@ export class RiverPaths {
       for (let j = 0; j < 3; j++) {
         for (let k = start + j * 3; k < offset; k += 9) {
           vertex.fromArray(points, k);
-          vertex.multiplyScalar(this.surface.radiusAt(id, vertex, strip, k) + LIFT).toArray(points, k);
+          const ground = this.surface.radiusAt(id, vertex, strip, k);
+          vertex.multiplyScalar(ground + LIFT).toArray(points, k);
+          if (j === 1) vertex.setLength(ground + BANK_LIFT).toArray(strip.banks, k);
+        }
+        if (j === 1) continue;
+        for (let k = start + j * 3; k < offset; k += 9) {
+          vertex.fromArray(strip.banks, k);
+          vertex.multiplyScalar(this.surface.radiusAt(id, vertex) + BANK_LIFT).toArray(strip.banks, k);
         }
       }
       for (const p of edge) {
@@ -286,7 +335,28 @@ export class RiverPaths {
     return strip;
   }
 
+  // 単位球上で各線分の最近点とその位置の幅を調べる。合流点は最も近い岸を使う。
+  bankDistance(cellId: number, direction: Vector3) {
+    const channel = this.paths[cellId].strip?.channel;
+    if (!channel) return Infinity;
+    let distance = Infinity;
+    for (let start = 0; start < channel.length; start += ROWS * 4) {
+      for (let i = start; i < start + SEGMENTS * 4; i += 4) {
+        const x = direction.x - channel[i], y = direction.y - channel[i + 1], z = direction.z - channel[i + 2];
+        const dx = channel[i + 4] - channel[i], dy = channel[i + 5] - channel[i + 1], dz = channel[i + 6] - channel[i + 2];
+        const lengthSq = dx * dx + dy * dy + dz * dz;
+        const t = MathUtils.clamp((x * dx + y * dy + z * dz) / (lengthSq || 1), 0, 1);
+        const width = MathUtils.lerp(channel[i + 3], channel[i + 7], t);
+        const radial = Math.sqrt((x - t * dx) ** 2 + (y - t * dy) ** 2 + (z - t * dz) ** 2);
+        distance = Math.min(distance, radial * SURFACE_RADIUS - width);
+      }
+    }
+    return distance;
+  }
+
   dispose() {
+    this.banks.geometry.dispose();
+    this.banks.material.dispose();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
   }

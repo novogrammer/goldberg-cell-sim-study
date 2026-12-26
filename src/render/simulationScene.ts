@@ -136,6 +136,7 @@ class SimulationSceneController implements SimulationScene {
       this.surface.landMesh,
       this.surface.waterMesh,
       this.rivers.mesh,
+      this.rivers.banks,
       this.vegetationInstances.treeMesh,
       this.vegetationInstances.weedMesh,
       this.selectionOverlay.hoverMesh,
@@ -209,7 +210,7 @@ class SimulationSceneController implements SimulationScene {
         update.phase = "vegetation";
         break;
       case "vegetation":
-        this.vegetationInstances.sync(update.cells, id => this.layouts[id], this.surface);
+        this.vegetationInstances.sync(update.cells, id => this.layouts[id], this.surface, this.rivers);
         update.phase = "clouds";
         break;
       case "clouds":
