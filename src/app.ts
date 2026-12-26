@@ -3,9 +3,7 @@ import "./style.css";
 import type { AppState } from "./appState";
 import { paintAtPickedPoint, toggleSelectedCell } from "./editor/planetEditor";
 import { createSimulationView } from "./render/createSimulationView";
-import { randomizeCellState } from "./sim/goldberg";
-import snapshot from "./sim/initial-state.json";
-import { createInitialState } from "./sim/initialState";
+import { createGoldbergMesh, randomizeCellState } from "./sim/goldberg";
 import { DEFAULT_RULE_CONFIG, stepSimulation } from "./sim/simulation";
 import { DEFAULT_STEPS_PER_SECOND, SimulationClock } from "./sim/simulationClock";
 import type { Cell, GoldbergMeshData } from "./types";
@@ -38,15 +36,13 @@ class AppController {
   private readonly meshData: GoldbergMeshData;
   private readonly view: ReturnType<typeof createSimulationView>;
   private readonly clock = new SimulationClock();
-  private windAngle: number;
+  private windAngle = 0;
   private isDisposed = false;
 
   constructor(root: HTMLElement) {
-    const { mesh, cells, windAngle } = createInitialState(snapshot);
-    this.meshData = mesh;
-    this.windAngle = windAngle;
+    this.meshData = createGoldbergMesh(10);
     this.appState = {
-      cells,
+      cells: randomizeCellState(this.meshData, 0.5),
       speed: DEFAULT_STEPS_PER_SECOND,
       pausedByUser: false,
       pausedByPaint: false,

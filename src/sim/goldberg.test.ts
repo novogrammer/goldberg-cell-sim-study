@@ -72,6 +72,15 @@ describe("createGoldbergMesh", () => {
     expect(capped.length).toBeGreaterThan(0);
   });
 
+  it("シード 0.5 の 0 日目は降雨と地表流がなく、同じシードで再現できる", () => {
+    const planet = createGoldbergMesh(10);
+    const cells = randomizeCellState(planet, 0.5);
+    expect(cells.every(c => c.surfaceOutflow === null && c.rainfall === 0)).toBe(true);
+    const other = randomizeCellState(planet, 1);
+    expect(other.some(c => c.cloudCover !== cells[c.id].cloudCover)).toBe(true);
+    expect(randomizeCellState(planet, 0.5)).toEqual(cells);
+  });
+
   it("Randomize は湿潤度 0.4 付近で植生が多く、15 度前の日照で水分だけを補正する", () => {
     const planet = createGoldbergMesh(10);
     const delayed = planet.cells.map(c => ({ ...c }));
