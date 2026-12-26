@@ -271,6 +271,36 @@ describe("PlanetSurface", () => {
     }
   });
 
+  it.each([true, false])("水位の変化と標高編集の後も水面法線が全更新と一致する (五角形 %s)", isPentagon => {
+    const mesh = createGoldbergMesh(2);
+    const surface = new PlanetSurface(mesh, new Data3DTexture());
+    const cell = mesh.cells.find(c => c.isPentagon === isPentagon)!;
+    for (const c of mesh.cells) c.waterVolume = c.area * (SOIL_RETENTION + 0.05);
+    surface.sync(mesh.cells);
+    const water = surface.waterMesh.geometry;
+    const reference = new BufferGeometry();
+    reference.setIndex(water.index);
+    reference.setAttribute("position", water.attributes.position);
+    const check = () => {
+      surface.sync(mesh.cells);
+      reference.computeVertexNormals();
+      expect(water.attributes.normal.array).toEqual(reference.attributes.normal.array);
+    };
+    try {
+      for (const depth of [0.1, 0, 0.02]) {
+        cell.waterVolume = cell.area * (SOIL_RETENTION + depth);
+        check();
+      }
+      cell.elevation += 0.1;
+      check();
+      mesh.cells[cell.neighbors[0]].waterVolume = 0;
+      check();
+    } finally {
+      reference.dispose();
+      surface.dispose();
+    }
+  });
+
   it("陸の境界は位置・色・下草を揃えたまま法線を分け、セル内部では頂点を共有する", () => {
     const mesh = createGoldbergMesh(2);
     const surface = new PlanetSurface(mesh, new Data3DTexture());

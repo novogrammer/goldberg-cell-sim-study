@@ -19,7 +19,7 @@ const MIN_SURFACE_GAP = 0.0002;
 // 標高と水位は同じ単位で補間し、頂点位置を決めるときだけ描画用の高さに変換する。
 function height(elevation: number) {
   const d = elevation - SEA_LEVEL;
-  return d < 0 ? d * 0.2 : 0.045 * d + 0.44 * d ** 3;
+  return d < 0 ? d * 0.2 : 0.045 * d + 0.44 * (d * d * d);
 }
 
 function waterHeight(elevation: number, level: number) {
@@ -63,6 +63,9 @@ export class PlanetSurface {
   private readonly planetBounds = new Sphere();
   private readonly cellBounds: Sphere[];
   private readonly vertexCells: Uint32Array;
+  private readonly waterNormalDirty: Uint8Array;
+  private readonly normalStarts: Uint32Array;
+  private readonly normalOffsets: Uint32Array;
   private readonly boundarySources: number[] = [];
 
   constructor(mesh: GoldbergMeshData, noiseTexture: Data3DTexture) {
@@ -141,15 +144,22 @@ export class PlanetSurface {
     // computeVertexNormals の平均化をセル内に限定する。
     const lastCell = new Int32Array(size).fill(-1);
     const localIndex = new Uint32Array(size);
+    this.waterNormalDirty = new Uint8Array(faces.length);
+    this.normalStarts = new Uint32Array(faces.length + 1);
+    const normalOffsets: number[] = [];
     const splitIndices = indices.map((source, i) => {
       const cell = this.triangleCells[Math.floor(i / 3)];
       if (lastCell[source] !== cell) {
         localIndex[source] = lastCell[source] === -1 ? source : size + this.boundarySources.length;
         if (lastCell[source] !== -1) this.boundarySources.push(source);
         lastCell[source] = cell;
+        // セル内で初めて使う頂点だけ、法線配列の先頭位置を記録する。
+        normalOffsets.push(3 * localIndex[source]);
+        this.normalStarts[cell + 1] = normalOffsets.length;
       }
       return localIndex[source];
     });
+    this.normalOffsets = new Uint32Array(normalOffsets);
     const land = this.landMesh.geometry;
     const water = this.waterMesh.geometry;
     const vertexCount = size + this.boundarySources.length;
@@ -177,6 +187,7 @@ export class PlanetSurface {
     const land = this.landMesh.geometry;
     const h = this.elevations;
     const w = this.waterLevels;
+    this.waterNormalDirty.fill(0);
     let waterChanged = false;
     const colors = this.colors;
     // 水底も地表と同じ属性を保ち、水が引いたときにそのまま露出する。
@@ -203,6 +214,9 @@ export class PlanetSurface {
       if (w[cell.id] !== level) {
         w[cell.id] = level;
         waterChanged = true;
+        // 共有辺と角で補間した位置が変わるため、境界の反対側の法線も更新する。
+        this.waterNormalDirty[cell.id] = 1;
+        for (const neighbor of cell.neighbors) this.waterNormalDirty[neighbor] = 1;
       }
     }
     for (let i = cells.length; i < this.owners.length; i++) {
@@ -267,6 +281,7 @@ export class PlanetSurface {
       land.computeBoundingSphere();
     }
     if (changed || waterChanged) {
+      if (changed) this.waterNormalDirty.fill(1);
       this.updateWater();
       this.updatePickBounds();
     }
@@ -322,31 +337,40 @@ export class PlanetSurface {
     this.updateWaterNormals();
   }
 
-  // 水位更新ごとに約 10 万面を通る。分離済みの頂点に面積重み付き法線を直接積算する。
+  // セル境界で頂点が分離されているので、対象セル内だけで面積重み付き法線を再計算できる。
   private updateWaterNormals() {
     const water = this.waterMesh.geometry;
     const index = water.index!.array;
     const p = water.attributes.position.array;
     const n = water.attributes.normal.array;
-    n.fill(0);
-    for (let i = 0; i < index.length; i += 3) {
-      const a = 3 * index[i], b = 3 * index[i + 1], c = 3 * index[i + 2];
-      const ux = p[c] - p[b], uy = p[c + 1] - p[b + 1], uz = p[c + 2] - p[b + 2];
-      const vx = p[a] - p[b], vy = p[a + 1] - p[b + 1], vz = p[a + 2] - p[b + 2];
-      const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
-      for (let j = i; j < i + 3; j++) {
-        const k = 3 * index[j];
-        n[k] += x;
-        n[k + 1] += y;
-        n[k + 2] += z;
+    for (let id = 0; id < this.waterNormalDirty.length; id++) {
+      if (!this.waterNormalDirty[id]) continue;
+      const start = this.normalStarts[id], end = this.normalStarts[id + 1];
+      for (let j = start; j < end; j++) {
+        const k = this.normalOffsets[j];
+        n[k] = n[k + 1] = n[k + 2] = 0;
       }
-    }
-    for (let i = 0; i < n.length; i += 3) {
-      const x = n[i], y = n[i + 1], z = n[i + 2];
-      const scale = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
-      n[i] *= scale;
-      n[i + 1] *= scale;
-      n[i + 2] *= scale;
+      const stop = 3 * this.starts[id + 1];
+      for (let i = 3 * this.starts[id]; i < stop; i += 3) {
+        const a = 3 * index[i], b = 3 * index[i + 1], c = 3 * index[i + 2];
+        const ux = p[c] - p[b], uy = p[c + 1] - p[b + 1], uz = p[c + 2] - p[b + 2];
+        const vx = p[a] - p[b], vy = p[a + 1] - p[b + 1], vz = p[a + 2] - p[b + 2];
+        const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+        for (let j = i; j < i + 3; j++) {
+          const k = 3 * index[j];
+          n[k] += x;
+          n[k + 1] += y;
+          n[k + 2] += z;
+        }
+      }
+      for (let j = start; j < end; j++) {
+        const i = this.normalOffsets[j];
+        const x = n[i], y = n[i + 1], z = n[i + 2];
+        const scale = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+        n[i] *= scale;
+        n[i + 1] *= scale;
+        n[i + 2] *= scale;
+      }
     }
     water.attributes.normal.needsUpdate = true;
   }

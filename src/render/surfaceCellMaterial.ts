@@ -58,18 +58,6 @@ export function createLandSurfaceMaterial(noiseTexture: Data3DTexture) {
   return material;
 }
 
-export function createRiverBankMaterial() {
-  const material = new MeshStandardNodeMaterial({
-    transparent: true, depthWrite: false, roughness: 0.88
-  });
-  const geology = attribute("shore", "vec4").z;
-  const soil = mix(color(0x805d38), color(0x514331), smoothstep(0.15, 0.55, geology));
-  material.colorNode = color(mix(soil, color(0x666660), smoothstep(0.55, 0.85, geology)));
-  // 川の下から外縁までの勾配。下の地表を透かし、岸の外側ほど下草を残す。
-  material.opacityNode = smoothstep(0, 0.38, attribute("bank", "float")).mul(0.85);
-  return material;
-}
-
 // 半周期ずらした 2 つの参照位置を交互に戻し、蛇行部分での伸びを抑える。
 function riverRipples(texture: Data3DTexture) {
   const flow = attribute("riverFlow", "vec4");
@@ -163,7 +151,24 @@ export function createWaterSurfaceMaterial(riverNoise?: Data3DTexture) {
   const sunHeight = positionWorld.normalize().dot(vec3(...SUN_POSITION).normalize());
   const daylight = smoothstep(-0.14, 0.35, sunHeight);
   const sky = mix(color(0xf6b281), color(0x80c6f3), smoothstep(-0.02, 0.28, sunHeight));
-  material.emissiveNode = sky.mul(daylight).mul(fresnel).mul(shore.w).mul(0.55);
+  const reflection = sky.mul(daylight).mul(fresnel).mul(shore.w).mul(0.55);
+  material.emissiveNode = reflection;
+
+  if (riverNoise) {
+    // x は水面全体で 0、水際から外縁へ 1 まで増える。y は河口での減衰。
+    const bank = attribute("bank", "vec2");
+    const onBank = bank.x.max(0).sign();
+    const soil = mix(color(0x805d38), color(0x514331), smoothstep(0.15, 0.55, shore.z));
+    const earth = mix(soil, color(0x666660), smoothstep(0.55, 0.85, shore.z));
+    material.colorNode = color(mix(material.colorNode, earth, onBank));
+    material.normalNode = mix(viewNormal, transformNormalToView(baseNormal).normalize(), onBank);
+    material.roughnessNode = mix(float(WATER_SURFACE_ROUGHNESS), float(0.88), onBank);
+    material.emissiveNode = reflection.mul(onBank.oneMinus());
+    // 水面は不透明のまま、外縁に向かって地表を透かす。
+    material.transparent = true;
+    const coverage = smoothstep(0, 1, bank.x.oneMinus().mul(bank.y)).mul(0.85);
+    material.opacityNode = mix(float(1), coverage, onBank);
+  }
 
   return material;
 }

@@ -136,7 +136,6 @@ class SimulationSceneController implements SimulationScene {
       this.surface.landMesh,
       this.surface.waterMesh,
       this.rivers.mesh,
-      this.rivers.banks,
       this.vegetationInstances.treeMesh,
       this.vegetationInstances.weedMesh,
       this.selectionOverlay.hoverMesh,
