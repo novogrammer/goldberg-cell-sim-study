@@ -400,19 +400,29 @@ describe("PlanetSurface", () => {
     }
   });
 
-  it("水面の外に突き出した山を標高の編集直後にも拾える", () => {
+  it.each([true, false])("輪郭の水位変化と標高編集に続けて選択判定が追従する (五角形 %s)", isPentagon => {
     const mesh = createGoldbergMesh();
     const surface = new PlanetSurface(mesh, new Data3DTexture());
     try {
-      const cells = mesh.cells.map(c => ({ ...c, terrainKind: "land" as const, elevation: 0.4 }));
-      const peak = cells.find(c => !c.isPentagon)!;
+      const cells = mesh.cells.map(c => ({ ...c, terrainKind: "land" as const, elevation: 0.4, waterVolume: 0 }));
+      const peak = cells.find(c => c.isPentagon === isPentagon)!;
       const face = mesh.geometry.faces[peak.id];
       const tangent = new Vector3(...face.tangent).normalize();
       const origin = new Vector3(...face.normal).multiplyScalar(1.23).addScaledVector(tangent, 3);
       const ray = new Raycaster(origin, tangent.negate());
       surface.sync(cells);
       expect(surface.pickCell(ray.ray)).toBeNull();
+      peak.waterVolume = peak.area * (SOIL_RETENTION + 0.6);
+      surface.sync(cells);
+      expect(surface.pickCell(ray.ray)).toBe(peak.id);
+      peak.waterVolume = 0;
+      surface.sync(cells);
+      expect(surface.pickCell(ray.ray)).toBeNull();
       peak.elevation = 1;
+      surface.sync(cells);
+      expect(surface.pickCell(ray.ray)).toBe(peak.id);
+      const neighbor = cells[peak.neighbors[0]];
+      neighbor.waterVolume = neighbor.area * (SOIL_RETENTION + 0.05);
       surface.sync(cells);
       expect(surface.pickCell(ray.ray)).toBe(peak.id);
       peak.elevation = 0.4;

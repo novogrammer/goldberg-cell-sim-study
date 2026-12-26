@@ -62,10 +62,10 @@ export class PlanetSurface {
   private readonly colors: Color[];
   private readonly planetBounds = new Sphere();
   private readonly cellBounds: Sphere[];
-  private readonly vertexCells: Uint32Array;
-  private readonly waterNormalDirty: Uint8Array;
-  private readonly normalStarts: Uint32Array;
-  private readonly normalOffsets: Uint32Array;
+  private readonly landRadiusSq: Float64Array;
+  private readonly waterDirty: Uint8Array;
+  private readonly cellVertexStarts: Uint32Array;
+  private readonly vertexOffsets: Uint32Array;
   private readonly boundarySources: number[] = [];
 
   constructor(mesh: GoldbergMeshData, noiseTexture: Data3DTexture) {
@@ -144,29 +144,26 @@ export class PlanetSurface {
     // computeVertexNormals の平均化をセル内に限定する。
     const lastCell = new Int32Array(size).fill(-1);
     const localIndex = new Uint32Array(size);
-    this.waterNormalDirty = new Uint8Array(faces.length);
-    this.normalStarts = new Uint32Array(faces.length + 1);
-    const normalOffsets: number[] = [];
+    this.waterDirty = new Uint8Array(faces.length);
+    this.cellVertexStarts = new Uint32Array(faces.length + 1);
+    const vertexOffsets: number[] = [];
     const splitIndices = indices.map((source, i) => {
       const cell = this.triangleCells[Math.floor(i / 3)];
       if (lastCell[source] !== cell) {
         localIndex[source] = lastCell[source] === -1 ? source : size + this.boundarySources.length;
         if (lastCell[source] !== -1) this.boundarySources.push(source);
         lastCell[source] = cell;
-        // セル内で初めて使う頂点だけ、法線配列の先頭位置を記録する。
-        normalOffsets.push(3 * localIndex[source]);
-        this.normalStarts[cell + 1] = normalOffsets.length;
+        // セル内で初めて使う頂点だけ、位置・法線配列でのオフセットを記録する。
+        vertexOffsets.push(3 * localIndex[source]);
+        this.cellVertexStarts[cell + 1] = vertexOffsets.length;
       }
       return localIndex[source];
     });
-    this.normalOffsets = new Uint32Array(normalOffsets);
+    this.vertexOffsets = new Uint32Array(vertexOffsets);
     const land = this.landMesh.geometry;
     const water = this.waterMesh.geometry;
     const vertexCount = size + this.boundarySources.length;
-    this.vertexCells = new Uint32Array(vertexCount);
-    for (let i = 0; i < splitIndices.length; i++) {
-      this.vertexCells[splitIndices[i]] = this.triangleCells[Math.floor(i / 3)];
-    }
+    this.landRadiusSq = new Float64Array(faces.length);
     // x: 描画半径の差、y: 補正前の水位と標高の差、z: 地質、w: 面取りの明度。
     const shore = new Float32BufferAttribute(vertexCount * 4, 4);
     for (const geometry of [land, water]) {
@@ -187,7 +184,7 @@ export class PlanetSurface {
     const land = this.landMesh.geometry;
     const h = this.elevations;
     const w = this.waterLevels;
-    this.waterNormalDirty.fill(0);
+    this.waterDirty.fill(0);
     let waterChanged = false;
     const colors = this.colors;
     // 水底も地表と同じ属性を保ち、水が引いたときにそのまま露出する。
@@ -214,9 +211,9 @@ export class PlanetSurface {
       if (w[cell.id] !== level) {
         w[cell.id] = level;
         waterChanged = true;
-        // 共有辺と角で補間した位置が変わるため、境界の反対側の法線も更新する。
-        this.waterNormalDirty[cell.id] = 1;
-        for (const neighbor of cell.neighbors) this.waterNormalDirty[neighbor] = 1;
+        // 共有辺と角で補間した位置が変わるため、隣接セルの法線と境界球も更新する。
+        this.waterDirty[cell.id] = 1;
+        for (const neighbor of cell.neighbors) this.waterDirty[neighbor] = 1;
       }
     }
     for (let i = cells.length; i < this.owners.length; i++) {
@@ -281,9 +278,9 @@ export class PlanetSurface {
       land.computeBoundingSphere();
     }
     if (changed || waterChanged) {
-      if (changed) this.waterNormalDirty.fill(1);
+      if (changed) this.waterDirty.fill(1);
       this.updateWater();
-      this.updatePickBounds();
+      this.updatePickBounds(changed);
     }
     return changed || waterChanged;
   }
@@ -343,11 +340,11 @@ export class PlanetSurface {
     const index = water.index!.array;
     const p = water.attributes.position.array;
     const n = water.attributes.normal.array;
-    for (let id = 0; id < this.waterNormalDirty.length; id++) {
-      if (!this.waterNormalDirty[id]) continue;
-      const start = this.normalStarts[id], end = this.normalStarts[id + 1];
+    for (let id = 0; id < this.waterDirty.length; id++) {
+      if (!this.waterDirty[id]) continue;
+      const start = this.cellVertexStarts[id], end = this.cellVertexStarts[id + 1];
       for (let j = start; j < end; j++) {
-        const k = this.normalOffsets[j];
+        const k = this.vertexOffsets[j];
         n[k] = n[k + 1] = n[k + 2] = 0;
       }
       const stop = 3 * this.starts[id + 1];
@@ -364,7 +361,7 @@ export class PlanetSurface {
         }
       }
       for (let j = start; j < end; j++) {
-        const i = this.normalOffsets[j];
+        const i = this.vertexOffsets[j];
         const x = n[i], y = n[i + 1], z = n[i + 2];
         const scale = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
         n[i] *= scale;
@@ -376,19 +373,33 @@ export class PlanetSurface {
   }
 
   // 地形と変動する水面の両方を覆う。
-  private updatePickBounds() {
+  private updatePickBounds(terrainChanged: boolean) {
     const land = this.landMesh.geometry;
     const water = this.waterMesh.geometry;
     this.planetBounds.copy(land.boundingSphere!).union(water.boundingSphere!);
     const point = new Vector3();
-    for (const sphere of this.cellBounds) sphere.radius = 0;
-    for (let i = 0; i < this.vertexCells.length; i++) {
-      const sphere = this.cellBounds[this.vertexCells[i]];
-      sphere.radius = Math.max(sphere.radius,
-        point.fromBufferAttribute(land.attributes.position, i).distanceToSquared(sphere.center),
-        point.fromBufferAttribute(water.attributes.position, i).distanceToSquared(sphere.center));
+    const landPositions = land.attributes.position.array;
+    const waterPositions = water.attributes.position.array;
+    for (let id = 0; id < this.cellBounds.length; id++) {
+      if (!this.waterDirty[id]) continue;
+      const sphere = this.cellBounds[id];
+      const start = this.cellVertexStarts[id], end = this.cellVertexStarts[id + 1];
+      // 球の中心は固定。地表側の最大距離は標高が変わるまで再利用する。
+      if (terrainChanged) {
+        let landSq = 0;
+        for (let j = start; j < end; j++) {
+          point.fromArray(landPositions, this.vertexOffsets[j]);
+          landSq = Math.max(landSq, point.distanceToSquared(sphere.center));
+        }
+        this.landRadiusSq[id] = landSq;
+      }
+      let radiusSq = this.landRadiusSq[id];
+      for (let j = start; j < end; j++) {
+        point.fromArray(waterPositions, this.vertexOffsets[j]);
+        radiusSq = Math.max(radiusSq, point.distanceToSquared(sphere.center));
+      }
+      sphere.radius = Math.sqrt(radiusSq) + 1e-7;
     }
-    for (const sphere of this.cellBounds) sphere.radius = Math.sqrt(sphere.radius) + 1e-7;
   }
 
   pickCell(ray: Ray): number | null {
