@@ -4,6 +4,7 @@ import {
   Group,
   PCFShadowMap,
   PerspectiveCamera,
+  Ray,
   Scene,
   Vector2,
   Vector3,
@@ -24,7 +25,7 @@ import {
 } from "./cellVegetationAppearance";
 import { SurfaceSelectionOverlay } from "./SurfaceSelectionOverlay";
 import { VegetationInstances } from "./VegetationInstances";
-import type { Cell, ElevationBrush, GoldbergMeshData } from "../types";
+import type { CameraFrame, Cell, ElevationBrush, GoldbergMeshData } from "../types";
 
 type AnimationLoopCallback = ((time: number, frame?: XRFrame) => void) | null;
 
@@ -34,6 +35,8 @@ export interface SimulationScene {
   setAnimationLoop: (callback: AnimationLoopCallback) => void;
   updateCells: (cells: Cell[], windAngle: number, timing?: "immediate" | "staged") => void;
   flushCellUpdates: () => void;
+  setCameraFrame: (frame: CameraFrame) => void;
+  hoverAtClientPoint: (clientX: number, clientY: number, brush: ElevationBrush | null) => void;
   setControlsEnabled: (enabled: boolean) => void;
   getCameraPosition: () => [number, number, number];
   rotateCameraByPixels: (deltaX: number, deltaY: number) => void;
@@ -55,6 +58,10 @@ class SimulationSceneController implements SimulationScene {
   private readonly clouds: Clouds;
   private readonly mount: HTMLElement;
   private readonly pointer = new Vector2();
+  private readonly hoverPointer = new Vector2();
+  private trackingHover = false;
+  private readonly lastHoverRay = new Ray();
+  private hoverDirty = false;
   private readonly cameraWorldPosition = new Vector3();
   private readonly planet = new Group();
   private readonly renderer: WebGPURenderer;
@@ -169,11 +176,22 @@ class SimulationSceneController implements SimulationScene {
   render(rotationAngle: number, orbitAngle: number) {
     setSunPosition(this.sun.position, orbitAngle);
     this.planet.rotation.y = rotationAngle;
+    // Space ではカメラ行列を更新しても雲の別パスに必要な惑星行列が更新されない。
+    if (this.controls.inSpace) this.planet.updateWorldMatrix(true, false);
     const now = performance.now();
     const deltaSeconds = Math.min(0.05, (now - this.lastRenderTimestamp) / 1000);
     this.lastRenderTimestamp = now;
     this.controls.update(deltaSeconds);
     this.advanceCellUpdate();
+    // Space ではポインターが静止していても自転で直下のセルが変わる。
+    if (this.trackingHover) {
+      const ray = this.controls.getPlanetRay(this.hoverPointer);
+      if (this.hoverDirty || !this.lastHoverRay.equals(ray)) {
+        this.lastHoverRay.copy(ray);
+        this.hoverDirty = false;
+        this.selectionOverlay.setHoveredCell(this.surface.pickCell(ray), null);
+      }
+    }
     // 雲の別パスでも親の回転を含む最新のカメラ行列を使う。
     this.camera.getWorldPosition(this.cameraWorldPosition);
     this.clouds.updateDistance(this.cameraWorldPosition.length());
@@ -206,7 +224,10 @@ class SimulationSceneController implements SimulationScene {
         update.phase = "surface";
         break;
       case "surface":
-        if (this.surface.sync(update.cells)) this.selectionOverlay.update();
+        if (this.surface.sync(update.cells)) {
+          this.selectionOverlay.update();
+          this.hoverDirty = true;
+        }
         update.phase = "rivers";
         break;
       case "rivers":
@@ -222,6 +243,11 @@ class SimulationSceneController implements SimulationScene {
         this.pending = null;
         break;
     }
+  }
+
+  setCameraFrame(frame: CameraFrame) {
+    this.controls.setCameraFrame(frame, this.scene);
+    this.trackingHover = false;
   }
 
   setControlsEnabled(enabled: boolean) {
@@ -244,18 +270,33 @@ class SimulationSceneController implements SimulationScene {
     this.controls.syncCameraImmediately();
   }
 
-  pickCellAtClientPoint(clientX: number, clientY: number): number | null {
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) {
-      return null;
+  hoverAtClientPoint(clientX: number, clientY: number, brush: ElevationBrush | null) {
+    if (this.controls.inSpace && this.readPointer(clientX, clientY, this.hoverPointer)) {
+      if (!this.trackingHover) this.hoverDirty = true;
+      this.trackingHover = true;
+      return;
     }
+    this.setHoveredCell(this.pickCellAtClientPoint(clientX, clientY), brush);
+  }
 
-    this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-    this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  pickCellAtClientPoint(clientX: number, clientY: number): number | null {
+    if (!this.readPointer(clientX, clientY, this.pointer)) return null;
     return this.surface.pickCell(this.controls.getPlanetRay(this.pointer));
   }
 
+  private readPointer(clientX: number, clientY: number, pointer: Vector2) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) {
+      return false;
+    }
+
+    pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    return true;
+  }
+
   setHoveredCell(cellId: number | null, brush: ElevationBrush | null) {
+    this.trackingHover = false;
     this.selectionOverlay.setHoveredCell(cellId, brush);
   }
 

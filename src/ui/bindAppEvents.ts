@@ -23,6 +23,8 @@ class AppEventController {
     this.bindElement(this.elements.toggleButton, "click", this.onTogglePlay);
     this.bindElement(this.elements.viewModeButton, "click", this.onViewMode);
     this.bindElement(this.elements.paintModeButton, "click", this.onPaintMode);
+    this.bindElement(this.elements.planetButton, "click", () => this.handlers.onSetCameraFrame("planet"));
+    this.bindElement(this.elements.spaceButton, "click", () => this.handlers.onSetCameraFrame("space"));
     this.bindElement(this.elements.stepButton, "click", this.onStep);
     this.bindElement(this.elements.randomizeButton, "click", this.onRandomize);
     this.bindElement(this.elements.raiseButton, "click", () => this.handlers.onSetBrush("raise"));

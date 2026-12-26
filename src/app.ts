@@ -47,6 +47,7 @@ class AppController {
       speed: DEFAULT_STEPS_PER_SECOND,
       isPlaying: true,
       isPaintMode: false,
+      cameraFrame: "planet",
       brush: "raise",
       selectedCellId: null
     };
@@ -89,6 +90,7 @@ class AppController {
   private buildHudState(): HudState {
     return {
       isPaintMode: this.appState.isPaintMode,
+      cameraFrame: this.appState.cameraFrame,
       isPlaying: this.appState.isPlaying,
       speed: this.appState.speed,
       brush: this.appState.brush,
@@ -120,7 +122,14 @@ class AppController {
     if (this.appState.selectedCellId !== null) this.refreshHud();
   }
 
+  private setCameraFrame(frame: AppState["cameraFrame"]) {
+    if (this.appState.cameraFrame === frame) return;
+    this.appState.cameraFrame = frame;
+    this.view.setCameraFrame(frame);
+  }
+
   private setPaintMode(enabled: boolean) {
+    if (enabled) this.setCameraFrame("planet");
     this.appState.isPaintMode = enabled;
     this.stroke = null;
     this.view.setControlsEnabled(!enabled);
@@ -171,6 +180,11 @@ class AppController {
         }
         this.refreshHud();
       },
+      onSetCameraFrame: frame => {
+        if (this.appState.isPaintMode) return;
+        this.setCameraFrame(frame);
+        this.refreshHud();
+      },
       onSetMode: (mode) => {
         this.setPaintMode(mode === "paint");
       },
@@ -192,8 +206,7 @@ class AppController {
         this.refreshHud();
       },
       onCanvasHover: (clientX, clientY) => {
-        const id = this.view.pickCellAtClientPoint(clientX, clientY);
-        this.view.setHoveredCell(id, this.appState.isPaintMode ? this.appState.brush : null);
+        this.view.hoverAtClientPoint(clientX, clientY, this.appState.isPaintMode ? this.appState.brush : null);
       },
       onCanvasLeave: () => {
         this.view.setHoveredCell(null, null);

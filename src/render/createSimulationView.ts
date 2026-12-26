@@ -1,5 +1,5 @@
 import { findInteractiveCanvasPoint } from "../editor/findInteractiveCanvasPoint";
-import type { Cell, ElevationBrush, GoldbergMeshData } from "../types";
+import type { CameraFrame, Cell, ElevationBrush, GoldbergMeshData } from "../types";
 import { createSimulationScene, type SimulationScene } from "./simulationScene";
 
 interface SimulationView {
@@ -9,6 +9,8 @@ interface SimulationView {
   dispose: () => void;
   syncCells: SimulationScene["updateCells"];
   flushCellUpdates: () => void;
+  setCameraFrame: (frame: CameraFrame) => void;
+  hoverAtClientPoint: (clientX: number, clientY: number, brush: ElevationBrush | null) => void;
   setControlsEnabled: (enabled: boolean) => void;
   setHoveredCell: SimulationScene["setHoveredCell"];
   setSelectedCell: (cellId: number | null) => void;
@@ -45,6 +47,14 @@ class SimulationViewAdapter implements SimulationView {
 
   flushCellUpdates() {
     this.scene.flushCellUpdates();
+  }
+
+  setCameraFrame(frame: CameraFrame) {
+    this.scene.setCameraFrame(frame);
+  }
+
+  hoverAtClientPoint(clientX: number, clientY: number, brush: ElevationBrush | null) {
+    this.scene.hoverAtClientPoint(clientX, clientY, brush);
   }
 
   setControlsEnabled(enabled: boolean) {

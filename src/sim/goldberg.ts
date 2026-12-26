@@ -377,14 +377,19 @@ export function initialWaterVolume(area: number, elevation: number, moisture: nu
 }
 export const SUN_POSITION = [-4, 0, 4.5] as const;
 const SUN_DISTANCE = Math.hypot(...SUN_POSITION);
-const SIN_AXIAL_TILT = Math.sin(23.4 * Math.PI / 180);
+const AXIAL_TILT = 23.4 * Math.PI / 180;
+// 春分の太陽方向と直交し、夏至に北へ傾く黄道上の方向。
+const SUMMER_SUN = new Vector3(
+  SUN_POSITION[2] * Math.cos(AXIAL_TILT),
+  SUN_DISTANCE * Math.sin(AXIAL_TILT),
+  -SUN_POSITION[0] * Math.cos(AXIAL_TILT)
+);
 const sunDirection = new Vector3();
 
-// 春分を原点に、方位と影用の光源距離を保って赤緯だけを変える。
+// 光源距離を保ち、星空に対して +Y 軸まわりの自転と同じ向きに黄道を一周する。
 export function setSunPosition(target: Vector3, orbitAngle: number) {
-  const y = SIN_AXIAL_TILT * Math.sin(orbitAngle);
-  const horizontal = Math.sqrt(1 - y * y);
-  target.set(SUN_POSITION[0] * horizontal, SUN_DISTANCE * y, SUN_POSITION[2] * horizontal);
+  target.set(...SUN_POSITION).multiplyScalar(Math.cos(orbitAngle))
+    .addScaledVector(SUMMER_SUN, Math.sin(orbitAngle));
 }
 
 export function updateSunlight(cells: Cell[], faces: readonly CellFaceGeometry[], rotationAngle: number, orbitAngle = 0) {

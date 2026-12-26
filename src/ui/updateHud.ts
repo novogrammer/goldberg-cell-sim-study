@@ -10,6 +10,9 @@ export function updateHud(elements: AppElements, hudState: HudState) {
   } = hudState;
 
   elements.appShell.dataset.mode = isPaintMode ? "paint" : "view";
+  elements.cameraGroup.hidden = isPaintMode;
+  elements.planetButton.setAttribute("aria-pressed", String(hudState.cameraFrame === "planet"));
+  elements.spaceButton.setAttribute("aria-pressed", String(hudState.cameraFrame === "space"));
   elements.brushGroup.hidden = !isPaintMode;
   elements.raiseButton.setAttribute("aria-pressed", String(brush === "raise"));
   elements.lowerButton.setAttribute("aria-pressed", String(brush === "lower"));

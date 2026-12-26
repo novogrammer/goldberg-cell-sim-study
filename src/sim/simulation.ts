@@ -1,5 +1,5 @@
 import { limitVegetation, soilFertility } from "./nutrients";
-import { STEPS_PER_ROTATION } from "./simulationClock";
+import { STEPS_PER_DAY } from "./simulationClock";
 import { SEA_LEVEL, updateSunlight } from "./goldberg";
 import { ATMOSPHERE_DEPTH_UNIT, SOIL_RETENTION, SurfaceWater, surfaceWaterDepth } from "./surfaceWater";
 import type { Cell, CellFaceGeometry, SimulationRuleConfig, SimulationStepContext } from "../types";
@@ -128,7 +128,7 @@ export function updateVegetation(
   const stress = 1 - moistureSuitability + drought + submergence;
   const mortality = (dailyBaselineMortality + dailyWaterStressMortality * stress) * vegetation;
 
-  const nextVegetation = clamp01(vegetation + (growth - mortality) / STEPS_PER_ROTATION);
+  const nextVegetation = clamp01(vegetation + (growth - mortality) / STEPS_PER_DAY);
   return limitVegetation(cell.geology, nextVegetation);
 }
 

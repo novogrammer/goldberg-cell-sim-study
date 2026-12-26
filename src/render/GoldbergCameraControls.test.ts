@@ -1,4 +1,4 @@
-import { Data3DTexture, Group, PerspectiveCamera, Vector2, Vector3 } from "three/webgpu";
+import { Data3DTexture, Group, Scene, PerspectiveCamera, Vector2, Vector3 } from "three/webgpu";
 import { expect, it } from "vitest";
 import { createGoldbergMesh } from "../sim/goldberg";
 import { GoldbergCameraControls } from "./GoldbergCameraControls";
@@ -37,4 +37,38 @@ it("惑星を回しても手動操作後の視点と選択セルが惑星上で�
     surface.dispose();
     noise.dispose();
   }
+});
+
+it("基準を往復してもカメラの姿勢と操作中の目標を維持し、Space だけ自転から独立する", () => {
+  const scene = new Scene();
+  const planet = new Group();
+  scene.add(planet);
+  planet.rotation.y = 5.7;
+  const camera = new PerspectiveCamera();
+  const controls = new GoldbergCameraControls(camera, planet);
+  const pose = () => {
+    camera.updateWorldMatrix(true, false);
+    return camera.matrixWorld.elements.slice();
+  };
+  const expectPose = (expected: number[]) => {
+    pose().forEach((v, i) => expect(v).toBeCloseTo(expected[i], 10));
+  };
+  controls.rotateByPointerDelta(140, 65);
+  controls.zoomByWheelDelta(-120);
+  controls.update(0.05);
+  const moving = pose();
+  controls.setCameraFrame("space", scene);
+  expectPose(moving);
+  controls.syncCameraImmediately();
+  const fixed = pose();
+  expect(fixed).not.toEqual(moving);
+  planet.rotation.y = 0.3;
+  controls.update(1);
+  expectPose(fixed);
+  controls.setCameraFrame("planet", scene);
+  expectPose(fixed);
+  controls.syncCameraImmediately();
+  expectPose(fixed);
+  planet.rotation.y = 5.7;
+  expect(pose()).not.toEqual(fixed);
 });

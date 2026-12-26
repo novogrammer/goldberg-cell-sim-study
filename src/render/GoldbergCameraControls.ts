@@ -1,4 +1,5 @@
-import { Group, Matrix4, Raycaster, type PerspectiveCamera, type Vector2 } from "three/webgpu";
+import type { CameraFrame } from "../types";
+import { Group, type Scene, Matrix4, Raycaster, type PerspectiveCamera, type Vector2 } from "three/webgpu";
 
 const MIN_CAMERA_DISTANCE = 2.4;
 const MAX_CAMERA_DISTANCE = 7.5;
@@ -35,6 +36,21 @@ export class GoldbergCameraControls {
     this.applyCameraTransform();
   }
 
+  get inSpace() {
+    return this.rig.parent !== this.planet;
+  }
+
+  setCameraFrame(frame: CameraFrame, scene: Scene) {
+    const space = frame === "space";
+    if (space === this.inSpace) return;
+    // 両基準は原点と北方向を共有する。慣性の残りも同じ角度だけ移す。
+    const offset = space ? this.planet.rotation.y : -this.planet.rotation.y;
+    this.currentAzimuth += offset;
+    this.targetAzimuth += offset;
+    (space ? scene : this.planet).add(this.rig);
+    this.applyCameraTransform();
+  }
+
   update(deltaSeconds: number) {
     if (!this.enabled) {
       return;
@@ -67,6 +83,7 @@ export class GoldbergCameraControls {
   }
 
   getPlanetRay(pointer: Vector2) {
+    if (this.inSpace) this.planet.updateWorldMatrix(true, false);
     this.camera.updateWorldMatrix(true, false);
     this.raycaster.setFromCamera(pointer, this.camera);
     this.worldToPlanet.copy(this.planet.matrixWorld).invert();

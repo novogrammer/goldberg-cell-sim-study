@@ -16,6 +16,7 @@ function createElements() {
     frequency: 10
   }, {
     isPaintMode: false,
+    cameraFrame: "planet",
     isPlaying: true,
     speed: 6,
     brush: "raise",
@@ -29,6 +30,7 @@ function createHandlers(): AppEventHandlers {
   return {
     getIsPaintMode: vi.fn(() => isPaintMode),
     onTogglePlay: vi.fn(),
+    onSetCameraFrame: vi.fn(),
     onSetMode: vi.fn((mode) => {
       isPaintMode = mode === "paint";
     }),

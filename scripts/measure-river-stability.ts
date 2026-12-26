@@ -1,10 +1,9 @@
 import { createGoldbergMesh, randomizeCellState, SEA_LEVEL } from "../src/sim/goldberg";
 import { stepSimulation } from "../src/sim/simulation";
-import { SimulationClock, STEPS_PER_ROTATION } from "../src/sim/simulationClock";
+import { SimulationClock, STEPS_PER_DAY } from "../src/sim/simulationClock";
 import type { Cell } from "../src/types";
 
-const rotation = STEPS_PER_ROTATION;
-const windowSteps = 10 * rotation;
+const windowSteps = 10 * STEPS_PER_DAY;
 
 class Stability {
   private targets: number[];
@@ -83,7 +82,7 @@ class Stability {
 
   report(seed: number) {
     const lengths = this.durations.concat(this.runs.filter(n => n > 0)).sort((a, b) => a - b);
-    const long = lengths.reduce((s, n) => s + (n >= rotation ? n : 0), 0);
+    const long = lengths.reduce((s, n) => s + (n >= STEPS_PER_DAY ? n : 0), 0);
     // 同じ辺で3ステップ目から表示する場合、各区間の最初の2回が除かれる。
     const visible = lengths.filter(n => n >= 3);
     const visibleSteps = visible.reduce((s, n) => s + n - 2, 0);
@@ -106,10 +105,10 @@ for (const seed of [0.5, 1, 42, 123, 789]) {
     new Stability(cells.length, "reference", 1e-5),
     new Stability(cells.length, "reference", 1e-4)
   ];
-  for (let t = 1; t <= 30 * rotation; t++) {
+  for (let t = 1; t <= 30 * STEPS_PER_DAY; t++) {
     clock.step();
     state = stepSimulation(state, undefined, { faces: geometry.faces, rotationAngle: clock.stepRotationAngle, orbitAngle: clock.stepOrbitAngle });
-    if (t > 20 * rotation) for (const sample of samples) sample.observe(state);
+    if (t > 20 * STEPS_PER_DAY) for (const sample of samples) sample.observe(state);
   }
   for (const sample of samples) sample.report(seed);
 }

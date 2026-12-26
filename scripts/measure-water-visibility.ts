@@ -1,6 +1,6 @@
 import { createGoldbergMesh, randomizeCellState, SEA_LEVEL } from "../src/sim/goldberg";
 import { stepSimulation } from "../src/sim/simulation";
-import { SimulationClock, STEPS_PER_ROTATION } from "../src/sim/simulationClock";
+import { SimulationClock, STEPS_PER_DAY } from "../src/sim/simulationClock";
 import { surfaceWaterDepth } from "../src/sim/surfaceWater";
 
 // 単位は標高と同じ。0/0 は現行、上下限が同じ正値の行は単一しきい値の比較用。
@@ -10,8 +10,7 @@ const thresholds = [
 ];
 const bounds = [1e-6, 5e-6, 1e-5, 1e-4, 1e-3, 1e-2];
 const mesh = createGoldbergMesh(10);
-const rotation = STEPS_PER_ROTATION;
-const start = 20 * rotation;
+const start = 20 * STEPS_PER_DAY;
 
 function measure(seed: number) {
   let cells = randomizeCellState(mesh, seed);
@@ -24,7 +23,7 @@ function measure(seed: number) {
   }));
 
   // 先に20周分の履歴を作る。観測窓に入った時点での表示を新規出現に数えない。
-  for (let step = 0; step <= 30 * rotation; step++) {
+  for (let step = 0; step <= 30 * STEPS_PER_DAY; step++) {
     if (step > 0) {
       clock.step();
       cells = stepSimulation(cells, undefined, {

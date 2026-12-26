@@ -27,6 +27,7 @@ describe("updateHud", () => {
   it("view mode の HUD と未選択表示を更新する", () => {
     const initialHudState: HudState = {
       isPaintMode: false,
+      cameraFrame: "planet",
       isPlaying: true,
       speed: 6,
       brush: "raise",
@@ -42,6 +43,11 @@ describe("updateHud", () => {
     expect(elements.paintModeButton.getAttribute("aria-pressed")).toBe("false");
     expect(elements.viewportSelectionCard.hidden).toBe(true);
     expect(elements.brushGroup.hidden).toBe(true);
+    expect(elements.cameraGroup.hidden).toBe(false);
+    expect(elements.planetButton.getAttribute("aria-pressed")).toBe("true");
+    updateHud(elements, { ...initialHudState, cameraFrame: "space" });
+    expect(elements.spaceButton.getAttribute("aria-pressed")).toBe("true");
+    expect(elements.planetButton.getAttribute("aria-pressed")).toBe("false");
     expect(elements.speedStat.textContent).toBe("6");
     expect(elements.speedSlider.disabled).toBe(false);
   });
@@ -49,6 +55,7 @@ describe("updateHud", () => {
   it("paint mode の HUD と選択中セル表示を更新する", () => {
     const initialHudState: HudState = {
       isPaintMode: true,
+      cameraFrame: "planet",
       isPlaying: false,
       speed: 9,
       brush: "lower",
@@ -79,6 +86,7 @@ describe("updateHud", () => {
     expect(elements.speedSlider.value).toBe("9");
     expect(elements.viewportSelectionCard.hidden).toBe(false);
     expect(elements.brushGroup.hidden).toBe(false);
+    expect(elements.cameraGroup.hidden).toBe(true);
     expect(elements.lowerButton.getAttribute("aria-pressed")).toBe("true");
     expect(elements.raiseButton.getAttribute("aria-pressed")).toBe("false");
     expect(elements.selectedStat.textContent).toBe("Cell 7");

@@ -1,9 +1,12 @@
 export const DEFAULT_STEPS_PER_SECOND = 12;
-// 標準速度で 1 周 30 秒。
-export const STEPS_PER_ROTATION = 360;
-const STEPS_PER_YEAR = 12 * STEPS_PER_ROTATION;
+// 標準速度で 1 平均太陽日が 30 秒。
+export const STEPS_PER_DAY = 360;
+const DAYS_PER_YEAR = 12;
+const STEPS_PER_YEAR = DAYS_PER_YEAR * STEPS_PER_DAY;
+// 順行自転なので、恒星に対する回転は公転の分だけ年に 1 周多い。
+const ROTATIONS_PER_YEAR = DAYS_PER_YEAR + 1;
 const ORBIT_RADIANS_PER_STEP = 2 * Math.PI / STEPS_PER_YEAR;
-const RADIANS_PER_STEP = 2 * Math.PI / STEPS_PER_ROTATION;
+const ROTATION_RADIANS_PER_STEP = ROTATIONS_PER_YEAR * ORBIT_RADIANS_PER_STEP;
 
 export class SimulationClock {
   private lastFrame: number | null = null;
@@ -11,11 +14,11 @@ export class SimulationClock {
   private fraction = 0;
 
   get stepRotationAngle() {
-    return (this.stepInYear % STEPS_PER_ROTATION) * RADIANS_PER_STEP;
+    return (this.stepInYear * ROTATIONS_PER_YEAR % STEPS_PER_YEAR) * ORBIT_RADIANS_PER_STEP;
   }
 
   get rotationAngle() {
-    return this.stepRotationAngle + this.fraction * RADIANS_PER_STEP;
+    return this.stepRotationAngle + this.fraction * ROTATION_RADIANS_PER_STEP;
   }
 
   get stepOrbitAngle() {

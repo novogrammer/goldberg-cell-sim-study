@@ -1,3 +1,4 @@
+export type CameraFrame = "planet" | "space";
 export type ElevationBrush = "raise" | "lower";
 
 export interface Cell {

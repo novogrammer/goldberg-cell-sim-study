@@ -1,4 +1,4 @@
-import type { ElevationBrush } from "../types";
+import type { CameraFrame, ElevationBrush } from "../types";
 
 export interface SelectedCellSummary {
   cellId: number;
@@ -16,6 +16,7 @@ export interface SelectedCellSummary {
 
 export interface HudState {
   isPaintMode: boolean;
+  cameraFrame: CameraFrame;
   isPlaying: boolean;
   speed: number;
   brush: ElevationBrush;
@@ -30,6 +31,9 @@ export interface AppElements {
   paintModeButton: HTMLButtonElement;
   stepButton: HTMLButtonElement;
   randomizeButton: HTMLButtonElement;
+  cameraGroup: HTMLElement;
+  planetButton: HTMLButtonElement;
+  spaceButton: HTMLButtonElement;
   brushGroup: HTMLElement;
   raiseButton: HTMLButtonElement;
   lowerButton: HTMLButtonElement;
@@ -53,6 +57,7 @@ export interface AppElements {
 export interface AppEventHandlers {
   getIsPaintMode: () => boolean;
   onTogglePlay: () => void;
+  onSetCameraFrame: (frame: CameraFrame) => void;
   onSetMode: (mode: "view" | "paint") => void;
   onStep: () => void;
   onRandomize: () => void;

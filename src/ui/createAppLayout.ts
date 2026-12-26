@@ -26,6 +26,10 @@ export function createAppLayout(
           <button type="button" data-action="view-mode">View</button>
           <button type="button" data-action="paint-mode">Paint</button>
         </div>
+        <div class="segments" role="group" aria-label="Camera frame">
+          <button type="button" data-action="planet" title="Follow the rotating planet">Planet</button>
+          <button type="button" data-action="space" title="Keep the stars fixed">Space</button>
+        </div>
         <div class="segments" role="group" aria-label="Brush" hidden>
           <button type="button" data-action="raise">Raise</button>
           <button type="button" data-action="lower">Lower</button>
@@ -49,7 +53,7 @@ export function createAppLayout(
           <div><dt>Select / deselect</dt><dd>Click</dd></div>
           <div><dt>Paint</dt><dd>Click, hold or drag</dd></div>
         </dl>
-        <p>Click to raise or lower by 0.05. Hold to repeat, or drag across cells. Paint locks the camera. You can edit while playing or paused. Randomize resets terrain edits.</p>
+        <p>Click to raise or lower by 0.05. Hold to repeat, or drag across cells. Planet follows the surface. Space keeps the stars fixed. Paint switches to Planet and locks the camera. You can edit while playing or paused. Randomize resets terrain edits.</p>
         <h2>Mesh details</h2>
         <dl>
           <div><dt>Cells</dt><dd data-stat="cells">${data.cellCount}</dd></div>
@@ -103,6 +107,9 @@ export function createAppLayout(
   const paintModeButton = root.querySelector<HTMLButtonElement>("[data-action='paint-mode']");
   const stepButton = root.querySelector<HTMLButtonElement>("[data-action='step']");
   const randomizeButton = root.querySelector<HTMLButtonElement>("[data-action='randomize']");
+  const cameraGroup = root.querySelector<HTMLElement>('[aria-label="Camera frame"]');
+  const planetButton = root.querySelector<HTMLButtonElement>('[data-action="planet"]');
+  const spaceButton = root.querySelector<HTMLButtonElement>('[data-action="space"]');
   const brushGroup = root.querySelector<HTMLElement>('[aria-label="Brush"]');
   const raiseButton = root.querySelector<HTMLButtonElement>('[data-action="raise"]');
   const lowerButton = root.querySelector<HTMLButtonElement>('[data-action="lower"]');
@@ -130,6 +137,9 @@ export function createAppLayout(
     !paintModeButton ||
     !stepButton ||
     !randomizeButton ||
+    !cameraGroup ||
+    !planetButton ||
+    !spaceButton ||
     !brushGroup ||
     !raiseButton ||
     !lowerButton ||
@@ -160,6 +170,9 @@ export function createAppLayout(
     paintModeButton,
     stepButton,
     randomizeButton,
+    cameraGroup,
+    planetButton,
+    spaceButton,
     brushGroup,
     raiseButton,
     lowerButton,

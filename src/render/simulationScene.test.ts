@@ -2,6 +2,7 @@
 
 import { expect, it, vi } from "vitest";
 import { createGoldbergMesh } from "../sim/goldberg";
+import { SurfaceSelectionOverlay } from "./SurfaceSelectionOverlay";
 import { Clouds } from "./Clouds";
 import { PlanetSurface } from "./PlanetSurface";
 import { RiverPaths } from "./RiverPaths";
@@ -93,6 +94,44 @@ it("自転でカメラのワールド位置が変わっても視点と選択位�
     expect(camera.matrixWorld.elements[14]).toBeCloseTo(0);
     expect(scene.getCameraPosition()).toEqual(before);
     expect(scene.pickCellAtClientPoint(450, 380)).toBe(id);
+  } finally {
+    scene.dispose();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("Space で自転すると静止ポインター直下のセルを再判定し、離脱後は判定しない", () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  const mesh = createGoldbergMesh(2);
+  const scene = createSimulationScene(document.createElement("div"), mesh, mesh.cells);
+  try {
+    vi.spyOn(scene.canvasElement, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 800));
+    const hover = vi.spyOn(SurfaceSelectionOverlay.prototype, "setHoveredCell");
+    scene.render(0.7, 0);
+    const id = scene.pickCellAtClientPoint(450, 380);
+    expect(id).not.toBeNull();
+    scene.setSelectedCell(id);
+    scene.setCameraFrame("space");
+    scene.hoverAtClientPoint(450, 380, null);
+    scene.render(0.7, 0);
+    expect(hover).toHaveBeenLastCalledWith(id, null);
+    const pick = vi.spyOn(PlanetSurface.prototype, "pickCell");
+    scene.render(0.7, 0);
+    expect(pick).not.toHaveBeenCalled();
+    scene.render(2, 0);
+    const next = scene.pickCellAtClientPoint(450, 380);
+    expect(next).not.toBeNull();
+    expect(next).not.toBe(id);
+    expect(hover).toHaveBeenLastCalledWith(next, null);
+    scene.setHoveredCell(null, null);
+    hover.mockClear();
+    scene.render(3, 0);
+    expect(hover).not.toHaveBeenCalled();
+    const atSwitch = scene.pickCellAtClientPoint(450, 380);
+    scene.setCameraFrame("planet");
+    scene.render(4, 0);
+    expect(scene.pickCellAtClientPoint(450, 380)).toBe(atSwitch);
   } finally {
     scene.dispose();
     vi.restoreAllMocks();
