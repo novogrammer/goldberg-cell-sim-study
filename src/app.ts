@@ -5,7 +5,7 @@ import { paintAtPickedPoint, toggleSelectedCell } from "./editor/planetEditor";
 import { createSimulationView } from "./render/createSimulationView";
 import { createGoldbergMesh, randomizeCellState } from "./sim/goldberg";
 import { DEFAULT_RULE_CONFIG, stepSimulation } from "./sim/simulation";
-import { SimulationClock } from "./sim/simulationClock";
+import { DEFAULT_STEPS_PER_SECOND, SimulationClock } from "./sim/simulationClock";
 import type { Cell } from "./types";
 import { bindAppEvents } from "./ui/bindAppEvents";
 import { buildSelectedCellSummary } from "./ui/buildSelectedCellSummary";
@@ -44,7 +44,7 @@ class AppController {
   constructor(root: HTMLElement) {
     this.appState = {
       cells: randomizeCellState(this.meshData.cells),
-      speed: 6,
+      speed: DEFAULT_STEPS_PER_SECOND,
       pausedByUser: false,
       pausedByPaint: false,
       isPaintMode: false,

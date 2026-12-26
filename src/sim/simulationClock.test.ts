@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SimulationClock } from "./simulationClock";
+import { DEFAULT_STEPS_PER_SECOND, SimulationClock } from "./simulationClock";
 
 const degree = Math.PI / 180;
 
@@ -44,9 +44,13 @@ describe("SimulationClock", () => {
     expect(clock.rotationAngle).toBe(0);
   });
 
-  it("標準速度で 60 秒経つと元の向きに戻る", () => {
+  it.each([60, 120])("標準速度では %i Hz で等間隔に進み、30 秒で 1 周する", hz => {
     const clock = new SimulationClock();
-    for (let frame = 0; frame <= 3600; frame++) clock.advance(frame * 1000 / 60, 6);
+    clock.advance(0, DEFAULT_STEPS_PER_SECOND);
+    for (let frame = 1; frame <= 30 * hz; frame++) {
+      const advanced = clock.advance(frame * 1000 / hz, DEFAULT_STEPS_PER_SECOND);
+      expect(advanced).toBe(frame % (hz / 12) === 0);
+    }
     expect(clock.rotationAngle).toBeCloseTo(0, 12);
   });
 });

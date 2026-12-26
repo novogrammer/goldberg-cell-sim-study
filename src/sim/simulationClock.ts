@@ -1,4 +1,5 @@
-// 仮の自転周期。標準速度の 6 steps/s で 60 秒。
+export const DEFAULT_STEPS_PER_SECOND = 12;
+// 標準速度で 1 周 30 秒。
 export const STEPS_PER_ROTATION = 360;
 const RADIANS_PER_STEP = 2 * Math.PI / STEPS_PER_ROTATION;
 
