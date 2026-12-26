@@ -61,7 +61,7 @@ Vite の開発サーバーが立ち上がります。
 npm run generate:ogp
 ```
 
-[撮影スクリプト](scripts/generate-ogp.mjs) が Chromium でシード 1 の初期状態から 1 ステップ進め、カメラと水面・植生のアニメーション時刻を固定して `public/ogp.png`（1200×630）を上書きします。通常のビルドでは再撮影しません。
+[撮影スクリプト](scripts/generate-ogp.mjs) が Chromium でシード 0.5 の初期状態から 3 ステップ進め、カメラと水面・植生のアニメーション時刻を固定して `public/ogp.png`（1200×630）を上書きします。通常のビルドでは再撮影しません。
 
 ## テスト
 

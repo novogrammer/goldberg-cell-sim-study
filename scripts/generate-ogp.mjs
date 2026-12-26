@@ -1,7 +1,7 @@
 import { chromium } from "@playwright/test";
 
-const seed = 1;
-const steps = 1;
+const seed = 0.5;
+const steps = 3;
 const browser = await chromium.launch({
   args: process.platform === "darwin" ? ["--use-angle=metal"] : []
 });
@@ -28,7 +28,8 @@ try {
   await page.addStyleTag({ content: `
     .app-shell { background: #06131f; }
     .app-shell > :not(.viewport, .brand) { display: none !important; }
-    .viewport { transform: translateX(263px); }
+    /* Shift the planet center 263px right while keeping stars behind the title. */
+    .viewport { right: -526px; }
     .brand {
       top: 49%; left: 77px; transform: translateY(-50%);
       flex-direction: column; align-items: flex-start; gap: 28px; text-shadow: none;
@@ -51,8 +52,8 @@ try {
     }
     const step = document.querySelector('[data-action="step"]');
     for (let i = 0; i < steps; i++) step.click();
-    window.__goldbergTestState.zoomCameraByDelta(-140);
-    window.__goldbergTestState.rotateCameraByPixels(48, 10);
+    window.__goldbergTestState.zoomCameraByDelta(-135);
+    window.__goldbergTestState.rotateCameraByPixels(72, 22);
 
     const title = document.querySelector(".brand h1");
     const [name, ...subtitle] = title.textContent.split(" ");
