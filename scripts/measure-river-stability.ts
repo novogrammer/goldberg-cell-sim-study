@@ -95,10 +95,11 @@ class Stability {
 }
 
 console.log("seed,mode,threshold,active,continued,switched,weakened,stopped,factor2,medianRun,activeInLongRuns,chainSteps,longestChainRun,runs,visibleRuns,visibleSteps,visibleChainSteps");
-const { cells, geometry } = createGoldbergMesh(10);
+const mesh = createGoldbergMesh(10);
+const { cells, geometry } = mesh;
 for (const seed of [0.5, 1, 42, 123, 789]) {
   const clock = new SimulationClock();
-  let state = randomizeCellState(cells, seed);
+  let state = randomizeCellState(mesh, seed);
   const samples = [
     new Stability(cells.length, "all", 0),
     new Stability(cells.length, "downhill", 1e-5),

@@ -1,6 +1,7 @@
 import type { Cell } from "../types";
 
 // docs/surface-water.md の試算値。長さの単位は描画上の半径ではなく標高に合わせる。
+export const ATMOSPHERE_DEPTH_UNIT = 0.01; // 水蒸気量・雲量 1 に相当する水深。
 export const SOIL_RETENTION = 0.01;
 const FLOW_SPEED = 0.5;
 const LEVEL_EPSILON = 1e-14;

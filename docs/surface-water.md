@@ -28,7 +28,7 @@ const waterLevel = elevation + waterDepth;
 
 ## 実装済みの範囲
 
-[SurfaceWater](../src/sim/surfaceWater.ts) はステップ開始時に各セルの `waterVolume` をコピーする。蒸発・蒸散後に `diffuse()` で土壌水分を拡散し、降雨後に `routeSurfaceWater()` で地表水を移動する。更新した体積と、そこから求めた土壌水分を次のセル配列に渡す。初期海面から水量を設定するのは初期化、Randomize、Paint の対象セルだけ。
+[SurfaceWater](../src/sim/surfaceWater.ts) はステップ開始時に各セルの `waterVolume` をコピーする。蒸発・蒸散後に `diffuse()` で土壌水分を拡散し、降雨後に `routeSurfaceWater()` で地表水を移動する。更新した体積と、そこから求めた土壌水分を次のセル配列に渡す。メッシュ生成時と Paint は海面 0.30 を使う。Randomize と起動用の事前計算では[初期配置](simulation-model.md#初期配置と編集)で陸と大気に水を配った残りから海面を求める。
 
 保水容量の深さ 0.01、大気の換算係数 0.01、拡散係数 0.028、移動速度 0.5 は下記の試算から選んだ仮の値。[地上のテスト](../src/sim/surfaceWater.test.ts) と [大気を含むテスト](../src/sim/waterCycle.test.ts) で水収支を検証する。
 

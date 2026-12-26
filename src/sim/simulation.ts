@@ -1,7 +1,7 @@
 import { limitVegetation, soilFertility } from "./nutrients";
 import { STEPS_PER_ROTATION } from "./simulationClock";
 import { SEA_LEVEL, updateSunlight } from "./goldberg";
-import { SOIL_RETENTION, SurfaceWater } from "./surfaceWater";
+import { ATMOSPHERE_DEPTH_UNIT, SOIL_RETENTION, SurfaceWater } from "./surfaceWater";
 import type { Cell, CellFaceGeometry, SimulationRuleConfig, SimulationStepContext } from "../types";
 
 export const DEFAULT_RULE_CONFIG: SimulationRuleConfig = {
@@ -62,8 +62,6 @@ export function getNeighborVegetationInfluence(cell: Cell, cells: Cell[]): numbe
   return sum / cell.neighborCount;
 }
 
-// 水蒸気量・雲量 1 に相当する水深。
-const ATMOSPHERE_DEPTH_UNIT = 0.01;
 const FULL_UPTAKE_MOISTURE = 0.45;
 
 function evapotranspire(cell: Cell, water: SurfaceWater, config: SimulationRuleConfig) {

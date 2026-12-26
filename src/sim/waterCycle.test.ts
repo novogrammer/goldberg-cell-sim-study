@@ -90,7 +90,6 @@ it("飽和した上流に降った雨は同じステップで下流の土壌へ�
   expect(up.surfaceOutflow?.volume).toBeCloseTo(down.waterVolume, 14);
   expect(down.surfaceOutflow).toBeNull();
   expect(cells[0].surfaceOutflow).toBeNull();
-  expect(randomizeCellState([up])[0].surfaceOutflow).toBeNull();
   const rainVolume = up.rainfall * up.area * 0.01;
   expect(down.rainfall).toBe(0);
   expect(down.waterVolume).toBeCloseTo(rainVolume / 2, 14);
@@ -106,7 +105,7 @@ it("地表流のないステップでは前回の流出記録を消す", () => {
 it("風・蒸発・蒸散・降雨・地表流を含めて全球の総水量を保存する", () => {
   const mesh = createGoldbergMesh(10);
   const clock = new SimulationClock();
-  let cells: Cell[] = randomizeCellState(mesh.cells).map(c => ({
+  let cells: Cell[] = randomizeCellState(mesh).map(c => ({
     ...c, waterVapor: (c.id % 11) / 10
   }));
   const total = () => cells.reduce((s, c) => s + c.waterVolume + c.area * 0.01 * (c.waterVapor + c.cloudCover), 0);

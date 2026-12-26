@@ -14,7 +14,7 @@ const rotation = STEPS_PER_ROTATION;
 const start = 20 * rotation;
 
 function measure(seed: number) {
-  let cells = randomizeCellState(mesh.cells, seed);
+  let cells = randomizeCellState(mesh, seed);
   const clock = new SimulationClock();
   const candidates = thresholds.map(([high, low]) => ({
     high, low, visible: new Uint8Array(cells.length), since: new Int32Array(cells.length),

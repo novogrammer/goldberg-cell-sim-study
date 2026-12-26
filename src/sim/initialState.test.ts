@@ -23,7 +23,7 @@ it("起動時に地表流を復元し、Randomize 用のメッシュは生成直
     expect([c.nextMoisture, c.nextVegetation, c.nextWaterVapor, c.nextCloudCover])
       .toEqual([c.moisture, c.vegetation, c.waterVapor, c.cloudCover]);
   }
-  const reset = randomizeCellState(mesh.cells, 1);
+  const reset = randomizeCellState(mesh, 1);
   expect(reset.every(c => c.surfaceOutflow === null && c.rainfall === 0)).toBe(true);
   expect(reset.some(c => c.cloudCover !== cells[c.id].cloudCover)).toBe(true);
 });

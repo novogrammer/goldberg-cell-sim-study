@@ -11,7 +11,7 @@ const seed = 0.5;
 const steps = 10 * STEPS_PER_ROTATION;
 const mesh = createGoldbergMesh(frequency);
 const clock = new SimulationClock();
-let cells = randomizeCellState(mesh.cells, seed);
+let cells = randomizeCellState(mesh, seed);
 let windAngle = 0;
 for (let i = 0; i < steps; i++) {
   clock.step();

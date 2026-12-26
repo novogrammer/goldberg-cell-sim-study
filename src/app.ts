@@ -194,7 +194,7 @@ class AppController {
       onRandomize: () => {
         this.clock.reset();
         this.windAngle = 0;
-        this.syncScene(randomizeCellState(this.meshData.cells, Math.random() * 1000));
+        this.syncScene(randomizeCellState(this.meshData, Math.random() * 1000));
       },
       onSetBrush: (terrainKind) => {
         this.setBrushTerrainKind(terrainKind);

@@ -1,5 +1,5 @@
 import { limitVegetation, soilFertility } from "./nutrients";
-import { SOIL_RETENTION } from "./surfaceWater";
+import { ATMOSPHERE_DEPTH_UNIT, SOIL_RETENTION } from "./surfaceWater";
 import { ImprovedNoise } from "three/addons/math/ImprovedNoise.js";
 import { Vector3 } from "three/webgpu";
 
@@ -403,11 +403,11 @@ function elevationAt({ x, y, z }: Vector3) {
 }
 
 // 球面上の二つのスケールのノイズから、密度の高い領域だけを雲にする。
-const cloudNoise = new ImprovedNoise();
+const planetNoise = new ImprovedNoise();
 
 function cloudCoverAt({ x, y, z }: Vector3) {
-  const broad = cloudNoise.noise(x * 2.6 + 66, y * 4.6 + 35, z * 2.7);
-  const detail = cloudNoise.noise(x * 8, y * 8, z * 8);
+  const broad = planetNoise.noise(x * 2.6 + 66, y * 4.6 + 35, z * 2.7);
+  const detail = planetNoise.noise(x * 8, y * 8, z * 8);
   return clamp01((broad + detail * 0.18 - 0.51) * 3.7);
 }
 
@@ -535,25 +535,67 @@ export function createGoldbergMesh(frequency = DEFAULT_GOLDBERG_FREQUENCY): Gold
   };
 }
 
-export function randomizeCellState(cells: Cell[], seed = 0.5): Cell[] {
-  return cells.map((cell) => {
-    const water = cell.terrainKind === "water";
+// 従来と同じシードの総水量を、地表・土壌・大気に再配分する。
+function initialWaterBudget(cells: Cell[], seed: number) {
+  return cells.reduce((total, cell) => {
     const phase = Math.sin((cell.id + 1) * 12.9898 + seed * 78.233) * 43758.5453;
-    const sample = water ? 0 : phase - Math.floor(phase);
-    // 初期水量は栄養量による植生の制限に左右されない。
-    const moisture = water ? 1 : clamp01(0.1 + sample * 0.35 + cell.geology * 0.08);
-    const vegetation = limitVegetation(cell.geology, sample);
-    const fertility = soilFertility(cell.geology, vegetation);
-    return {
-      ...cell,
-      baseFertility: fertility,
-      fertility,
-      surfaceOutflow: null,
-      waterVolume: initialWaterVolume(cell.area, cell.elevation, moisture),
-      moisture,
-      nextMoisture: moisture,
-      vegetation,
-      nextVegetation: vegetation
-    };
-  });
+    const sample = phase - Math.floor(phase);
+    const moisture = cell.elevation < SEA_LEVEL ? 1 : 0.1 + sample * 0.35 + cell.geology * 0.08;
+    return total + (initialWaterVolume(cell.area, cell.elevation, moisture)
+      + ATMOSPHERE_DEPTH_UNIT * cell.area * (cell.cloudCover + cell.waterVapor));
+  }, 0);
+}
+
+function initialVegetation(wetness: number) {
+  // 0.4 で最大、乾燥側と過湿側の両方で滑らかに減らす。
+  const t = wetness < 0.4 ? wetness / 0.4 : (1 - Math.min(1, wetness)) / 0.6;
+  return 0.15 + 0.65 * (t * t * (3 - 2 * t));
+}
+
+export function randomizeCellState(mesh: GoldbergMeshData, seed = 0.5): Cell[] {
+  const { faces } = mesh.geometry;
+  const cells = mesh.cells.map(cell => ({ ...cell, surfaceOutflow: null, rainfall: 0 }));
+  const sea = cells.filter(c => c.elevation < SEA_LEVEL);
+  const land = cells.filter(c => c.elevation >= SEA_LEVEL).map(cell => {
+    const [x, y, z] = faces[cell.id].normal;
+    const broad = planetNoise.noise(2 * x + seed, 2 * y + 17, 2 * z + 13.5);
+    const detail = planetNoise.noise(7 * x, 7 * y + seed, 7 * z);
+    return { cell, noise: broad + 0.24 * detail };
+  }).sort((a, b) => a.noise - b.noise);
+
+  // 直前の日照による乾燥を初期水分にだけ反映し、開始時の日照は角度 0 に戻す。
+  updateSunlight(cells, faces, -Math.PI / 12);
+  for (const [i, { cell }] of land.entries()) {
+    const rank = (i + 0.5) / land.length;
+    const base = 0.1 + 0.97 * rank;
+    cell.vegetation = cell.nextVegetation = limitVegetation(cell.geology, initialVegetation(base));
+    cell.fertility = cell.baseFertility = soilFertility(cell.geology, cell.vegetation);
+    const wetness = base * (1 - 0.5 * cell.vegetation * cell.sunlight);
+    cell.moisture = cell.nextMoisture = Math.min(1, wetness);
+    const depth = 0.0001 * Math.max(0, (wetness - 1) / 0.07);
+    cell.waterVolume = cell.area * (SOIL_RETENTION * cell.moisture + depth);
+    cell.waterVapor = cell.nextWaterVapor = 0.76 + 0.07 * rank;
+    cell.cloudCover = cell.nextCloudCover = 0.09 + 0.22 * rank * rank;
+  }
+  updateSunlight(cells, faces, 0);
+  for (const cell of sea) {
+    cell.waterVapor = cell.nextWaterVapor = 0.82;
+    cell.cloudCover = cell.nextCloudCover = 0.08;
+  }
+
+  // 陸と大気に配った残りを、海面の高さが揃うように配分する。
+  const total = cells.reduce((sum, cell) => sum + (cell.waterVolume
+    + ATMOSPHERE_DEPTH_UNIT * cell.area * (cell.cloudCover + cell.waterVapor)), 0);
+  const available = initialWaterBudget(mesh.cells, seed) - total + sea.reduce((sum, c) => sum + c.waterVolume, 0);
+  let low = 0, high = SEA_LEVEL;
+  for (let i = 0; i < 50; i++) {
+    const level = (low + high) / 2;
+    const volume = sea.reduce((sum, c) => sum + c.area * (SOIL_RETENTION + Math.max(0, level - c.elevation)), 0);
+    if (volume > available) high = level;
+    else low = level;
+  }
+  for (const cell of sea) {
+    cell.waterVolume = cell.area * (SOIL_RETENTION + Math.max(0, low - cell.elevation));
+  }
+  return cells;
 }

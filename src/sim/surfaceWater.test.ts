@@ -16,7 +16,7 @@ function basin() {
 }
 
 it("初期海面と土壌水分を体積に変換し、飽和を超えた分だけ水深にする", () => {
-  const cells = randomizeCellState(createGoldbergMesh(2).cells);
+  const cells = createGoldbergMesh(2).cells;
   const water = new SurfaceWater(cells);
   for (const c of cells) {
     expect(water.moisture(c.id)).toBeCloseTo(c.moisture, 12);
@@ -99,7 +99,7 @@ it("土壌水分の拡散は隣接する五角形と六角形で同じ体積を�
 });
 
 it("実メッシュで海からの無限供給がなく、長期にわたって非負かつ総量一定", () => {
-  const cells = randomizeCellState(createGoldbergMesh(10).cells);
+  const cells = randomizeCellState(createGoldbergMesh(10));
   const water = new SurfaceWater(cells);
   const total = () => water.waterVolume.reduce((sum, v) => sum + v, 0);
   const initial = total();
