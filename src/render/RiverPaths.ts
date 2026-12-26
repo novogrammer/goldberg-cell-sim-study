@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, CubicBezierCurve3, DynamicDrawUsage, Float32BufferAttribute,
+  BufferAttribute, BufferGeometry, CubicBezierCurve3, type Data3DTexture, DynamicDrawUsage, Float32BufferAttribute,
   MathUtils, Mesh, Vector3
 } from "three/webgpu";
 import { surfaceWaterDepth } from "../sim/surfaceWater";
@@ -47,10 +47,14 @@ interface RiverStrip extends SurfaceSamples {
   // 地形の起伏に左右されない根元との距離判定用。各断面の単位方向と川の半幅。
   channel: Float32Array;
   depths: Float32Array;
+  directions: Float32Array;
+  // 各曲線が属する辺の流出元。境界の両側で同じ流速を参照する。
+  sourceIds: number[];
 }
 
 export class RiverPaths {
-  readonly mesh = new Mesh(new BufferGeometry(), createWaterSurfaceMaterial());
+  readonly mesh;
+  private readonly flow: Float32BufferAttribute;
   readonly banks = new Mesh(new BufferGeometry(), createRiverBankMaterial());
   private readonly bankPositions: Float32BufferAttribute;
   private readonly bankStrength: Float32BufferAttribute;
@@ -64,13 +68,18 @@ export class RiverPaths {
   private readonly halfWidths: Float64Array;
   private readonly widthChanged: Uint8Array;
 
-  constructor(private readonly faces: CellFaceGeometry[], private readonly surface: PlanetSurface) {
+  constructor(
+    private readonly faces: CellFaceGeometry[],
+    private readonly surface: PlanetSurface,
+    noise: Data3DTexture
+  ) {
+    this.mesh = new Mesh(new BufferGeometry(), createWaterSurfaceMaterial(noise));
     this.paths = faces.map(face => ({
       hub: new Vector3(...face.normal)
         .addScaledVector(new Vector3(...face.tangent), face.inradius * 0.18 * jitter(2 * face.cellId))
         .addScaledVector(new Vector3(...face.bitangent), face.inradius * 0.18 * jitter(2 * face.cellId + 1))
         .normalize(),
-      elevation: NaN, incoming: 0, main: -1, target: -1, strip: null as RiverStrip | null
+      speed: 0, elevation: NaN, incoming: 0, main: -1, target: -1, strip: null as RiverStrip | null
     }));
     this.targets = new Int32Array(faces.length).fill(-1);
     this.maxHalfWidth = 0.12 * faces.reduce((sum, face) => sum + face.inradius, 0) / faces.length;
@@ -99,6 +108,9 @@ export class RiverPaths {
     this.positions.setUsage(DynamicDrawUsage);
     this.mesh.geometry.setAttribute("position", this.positions);
     const count = this.positions.count;
+    // xyz は下流への速度ベクトル、w は水際・河口で弱まる波紋の強さ。
+    this.flow = new Float32BufferAttribute(count * 4, 4).setUsage(DynamicDrawUsage);
+    this.mesh.geometry.setAttribute("riverFlow", this.flow);
     this.normals = new Float32BufferAttribute(count * 3, 3).setUsage(DynamicDrawUsage);
     this.shore = new Float32BufferAttribute(count * 4, 4).setUsage(DynamicDrawUsage);
     this.bed = new Float32BufferAttribute(count * 3, 3).setUsage(DynamicDrawUsage);
@@ -122,6 +134,15 @@ export class RiverPaths {
     this.mesh.visible = false;
   }
 
+  // 描画用の速度。単位球上の中心間の弧長で水位差を割り、急勾配の影響を平方根で抑える。
+  private flowSpeed(from: Cell, to: Cell, halfWidth: number) {
+    const a = this.faces[from.id].normal, b = this.faces[to.id].normal;
+    const arc = Math.acos(MathUtils.clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1, 1));
+    const slope = Math.max(0, waterLevel(from) - waterLevel(to)) / arc;
+    const width = Math.min(1, halfWidth / this.maxHalfWidth);
+    return Math.min(0.036, 0.02 * (0.25 + 0.8 * Math.sqrt(slope)) * (0.75 + 0.625 * width));
+  }
+
   sync(cells: Cell[]) {
     let terrainChanged = false;
     for (const cell of cells) {
@@ -129,13 +150,16 @@ export class RiverPaths {
       const previous = this.targets[cell.id];
       const reset = this.paths[cell.id].elevation !== cell.elevation ||
         (previous >= 0 && this.paths[previous].elevation !== cells[previous].elevation);
-      this.targets[cell.id] = displayTarget(cell, cells, reset ? -1 : previous);
+      const target = displayTarget(cell, cells, reset ? -1 : previous);
+      this.targets[cell.id] = target;
       // セル直径に対する幅を 0.5% 刻みにし、微小な流量変化での再投影を避ける。
-      const ratio = this.targets[cell.id] < 0 ? 0
+      const ratio = target < 0 ? 0
         : Math.max(0.02, Math.min(0.12, Math.round(75 * Math.sqrt(cell.surfaceOutflow!.volume) * 200) / 200));
       const halfWidth = ratio * this.faces[cell.id].inradius;
       this.widthChanged[cell.id] = Number(halfWidth !== this.halfWidths[cell.id]);
       this.halfWidths[cell.id] = halfWidth;
+      // 形状が同じでも水位の変化は反映する。
+      this.paths[cell.id].speed = target < 0 ? 0 : this.flowSpeed(cell, cells[target], halfWidth);
       if (reset) terrainChanged = true;
     }
     let changed = terrainChanged;
@@ -176,13 +200,14 @@ export class RiverPaths {
       path.strip = this.buildCell(id, sources);
     }
     let count = 0;
-    for (const { strip } of this.paths) {
+    for (const { strip, main, target, speed } of this.paths) {
       if (!strip) continue;
       if (changed) {
         this.positions.array.set(strip.points, count * 3);
         this.bankPositions.array.set(strip.banks, count * 3);
       }
-      this.updateWater(strip, count);
+      const junctionSpeed = main >= 0 && target >= 0 ? (this.paths[main].speed + speed) / 2 : null;
+      this.updateWater(strip, count, junctionSpeed);
       count += strip.points.length / 3;
     }
     for (const mesh of [this.mesh, this.banks]) {
@@ -190,7 +215,7 @@ export class RiverPaths {
       mesh.geometry.setDrawRange(0, count * 3 / FLOATS_PER_STRIP * INDICES_PER_STRIP);
     }
     if (!count) return;
-    for (const attr of [this.positions, this.bankPositions, this.bankStrength, this.normals, this.shore, this.bed]) {
+    for (const attr of [this.positions, this.bankPositions, this.bankStrength, this.flow, this.normals, this.shore, this.bed]) {
       if (!changed && (attr === this.positions || attr === this.bankPositions)) continue;
       attr.clearUpdateRanges();
       attr.addUpdateRange(0, count * attr.itemSize);
@@ -198,11 +223,12 @@ export class RiverPaths {
     }
   }
 
-  private updateWater(strip: RiverStrip, start: number) {
-    const { indices, weights, depths } = strip;
+  private updateWater(strip: RiverStrip, start: number, junctionSpeed: number | null) {
+    const { indices, weights, depths, directions } = strip;
     const water = this.surface.waterMesh.geometry.attributes;
     const landNormals = this.surface.landMesh.geometry.attributes.normal.array;
     const normals = water.normal.array, bed = water.bedColor.array, shore = water.shore.array;
+    let centerSpeed = 0;
     // 水面の描画半径が川に達するまでに、色と法線をその地点の海・湖に揃える。
     for (let i = 0; i < indices.length; i += 3) {
       const a = indices[i], b = indices[i + 1], c = indices[i + 2];
@@ -212,7 +238,17 @@ export class RiverPaths {
       const shade = shore[4 * a + 3] * u + shore[4 * b + 3] * v + shore[4 * c + 3] * w;
       const blend = MathUtils.smoothstep(gap, LIFT * 0.35, LIFT);
       const middle = i % 9 === 3;
-      const riverDepth = depths[Math.floor(i / 9)] * (middle ? 1 : 0.32);
+      const row = Math.floor(i / 9);
+      const dir = row * 3;
+      if (i % 9 === 0) {
+        const edgeSpeed = this.paths[strip.sourceIds[Math.floor(row / ROWS)]].speed;
+        const t = (row % ROWS) / SEGMENTS;
+        centerSpeed = MathUtils.lerp(junctionSpeed ?? edgeSpeed, edgeSpeed, MathUtils.smoothstep(t, 0, 1));
+      }
+      const speed = centerSpeed * (middle ? 1 : 0.65);
+      this.flow.setXYZW(start + i / 3, directions[dir] * speed, directions[dir + 1] * speed, directions[dir + 2] * speed,
+        (middle ? 1 : 0.18) * (1 - blend));
+      const riverDepth = depths[row] * (middle ? 1 : 0.32);
       const geology = shore[4 * a + 2] * u + shore[4 * b + 2] * v + shore[4 * c + 2] * w;
       this.bankStrength.setX(start + i / 3, middle ? 1 - blend : 0);
       // 川の帯には海岸の砂色をつけない。岸の判定に使う地表との差は常に正。
@@ -261,7 +297,9 @@ export class RiverPaths {
       points, banks: new Float32Array(points.length),
       channel: new Float32Array(connections.length * ROWS * 4),
       indices: new Uint32Array(points.length), weights: new Float32Array(points.length),
-      depths: new Float32Array(connections.length * ROWS)
+      depths: new Float32Array(connections.length * ROWS),
+      directions: new Float32Array(connections.length * ROWS * 3),
+      sourceIds: connections.map(n => n === target ? id : n)
     };
 
     const center = new Vector3(...this.faces[id].normal);
@@ -292,11 +330,20 @@ export class RiverPaths {
       const trunk = joined && (n === main || n === target);
       const point = new Vector3(), side = new Vector3(), vertex = new Vector3();
       const start = offset;
+      // 曲線は合流点から境界に向かって作るため、流入側だけ接線を反転する。
+      const sign = n === target ? 1 : -1;
+      const flow = outward.clone().projectOnPlane(end).normalize().multiplyScalar(sign);
+      flow.toArray(strip.directions, (start / 9 + SEGMENTS) * 3);
       for (let i = 0; i < SEGMENTS; i++) {
         const t = i / SEGMENTS;
         curve.getPoint(t, point).normalize();
         if (i === 0) side.copy(startDir);
         else curve.getTangent(t, side);
+        flow.copy(side).multiplyScalar(sign);
+        if (joined && !trunk && t < 0.25) {
+          flow.lerp(tangent, 1 - MathUtils.smoothstep(t, 0, 0.25));
+        }
+        flow.projectOnPlane(point).normalize().toArray(strip.directions, offset / 3);
         side.crossVectors(point, side).normalize();
         const width = trunk ? junctionWidth + (halfWidth - junctionWidth) * t
           : halfWidth * Math.min(1, t * (joined ? 6 : 2));

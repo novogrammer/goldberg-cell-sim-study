@@ -70,7 +70,30 @@ export function createRiverBankMaterial() {
   return material;
 }
 
-export function createWaterSurfaceMaterial() {
+// 半周期ずらした 2 つの参照位置を交互に戻し、蛇行部分での伸びを抑える。
+function riverRipples(texture: Data3DTexture) {
+  const flow = attribute("riverFlow", "vec4");
+  const direction = flow.xyz.normalize();
+  const noiseScale = 160;
+  const cycleRate = 0.8;
+  const point = positionLocal.mul(noiseScale);
+  const phase = time.mul(cycleRate).fract();
+  const shifted = phase.add(0.5).fract();
+  // 周期は全球共通。移動距離だけを変え、水位が変わっても経過時間に比例する位相の飛びを防ぐ。
+  const travel = flow.xyz.mul(noiseScale / cycleRate);
+  const a = sampleSurfaceNoise(texture, point.sub(travel.mul(phase.sub(0.5))));
+  const b = sampleSurfaceNoise(texture, point.sub(travel.mul(shifted.sub(0.5))).add(vec3(3, 7, 11)));
+  const noise = mix(a, b, phase.mul(2).sub(1).abs());
+  const detail = smoothstep(0.45, 1.25, point.fwidth().length()).oneMinus();
+  const strength = flow.w.mul(detail);
+  const across = normalLocal.cross(direction).normalize();
+  return {
+    slope: direction.mul(noise.x.mul(0.22)).add(across.mul(noise.y.mul(0.11))).mul(strength),
+    shade: noise.a.mul(strength).mul(0.4).add(1)
+  };
+}
+
+export function createWaterSurfaceMaterial(riverNoise?: Data3DTexture) {
   const material = new MeshStandardNodeMaterial({
     color: "#ffffff",
     roughness: WATER_SURFACE_ROUGHNESS,
@@ -81,7 +104,7 @@ export function createWaterSurfaceMaterial() {
   const depth = shore.y.max(0);
   // 浅瀬では波の勾配と明暗を一緒に弱め、水底と岸の色を残す。
   const waveStrength = mix(float(0.18), float(1), smoothstep(0, 0.07, depth));
-  const waveShade = mix(float(1), createWaterShade(positionLocal), waveStrength);
+  let waveShade = mix(float(1), createWaterShade(positionLocal), waveStrength);
   const basisSign = baseNormal.z.greaterThanEqual(0).select(float(1), float(-1));
   const basisA = float(-1).div(basisSign.add(baseNormal.z));
   const basisB = baseNormal.x.mul(baseNormal.y).mul(basisA);
@@ -107,10 +130,16 @@ export function createWaterSurfaceMaterial() {
     bitangentSlope.negate().mul(waveStrength),
     1
   ).normalize();
-  const waveNormal = tangent.mul(localWaveNormal.x)
+  let waveNormal = tangent.mul(localWaveNormal.x)
     .add(bitangent.mul(localWaveNormal.y))
     .add(baseNormal.mul(localWaveNormal.z))
     .normalize();
+
+  if (riverNoise) {
+    const ripple = riverRipples(riverNoise);
+    waveNormal = waveNormal.add(ripple.slope).normalize();
+    waveShade = waveShade.mul(ripple.shade);
+  }
 
   const bed = attribute("bedColor", "vec3");
   const emerald = color(0x68dcbc);

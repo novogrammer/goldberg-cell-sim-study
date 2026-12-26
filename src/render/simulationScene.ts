@@ -122,7 +122,7 @@ class SimulationSceneController implements SimulationScene {
     this.clouds = new Clouds(this.planet, this.sun, meshData.geometry.faces);
 
     this.surface = new PlanetSurface(meshData, this.surfaceNoise);
-    this.rivers = new RiverPaths(meshData.geometry.faces, this.surface);
+    this.rivers = new RiverPaths(meshData.geometry.faces, this.surface, this.surfaceNoise);
     this.vegetationInstances = new VegetationInstances(meshData.geometry.faces.length, this.surfaceNoise);
     this.surface.landMesh.castShadow = true;
     this.surface.landMesh.receiveShadow = true;

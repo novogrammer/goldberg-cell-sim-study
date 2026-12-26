@@ -12,8 +12,9 @@ function setup() {
   for (const c of cells) c.elevation = 0.6;
   center.elevation = 0.5;
   end.elevation = 0.4;
-  const surface = new PlanetSurface(mesh, new Data3DTexture());
-  const rivers = new RiverPaths(mesh.geometry.faces, surface);
+  const noise = new Data3DTexture();
+  const surface = new PlanetSurface(mesh, noise);
+  const rivers = new RiverPaths(mesh.geometry.faces, surface, noise);
   const sync = () => {
     surface.sync(cells);
     rivers.sync(cells);
@@ -128,6 +129,7 @@ it("川幅に応じた浅瀬の色を使い、水位だけの変化で湖の水�
     // 流路の中央で湖への補間を、両脇で浅瀬の水深を確認する。
     const nearLake = (center.id < a.id ? 0 : half) + 4;
     const bank = rivers.banks.geometry.attributes.bank;
+    const flow = rivers.mesh.geometry.attributes.riverFlow;
     const narrow = shore.getY(edge);
     a.surfaceOutflow.volume *= 4;
     const wide = sync();
@@ -139,6 +141,8 @@ it("川幅に応じた浅瀬の色を使い、水位だけの変化で湖の水�
     expect(shore.getY(nearLake - 1)).toBeLessThan(dry);
     expect(shore.getY(nearLake + 1)).toBeLessThan(dry);
     expect(bank.getX(nearLake)).toBe(1);
+    expect(flow.getW(nearLake)).toBe(1);
+    expect(flow.getW(nearLake - 1)).toBeLessThan(flow.getW(nearLake));
     const before = position.array.slice(0, points.length * 3);
     center.waterVolume = center.area * (0.01 + 0.005);
     sync();
@@ -147,10 +151,13 @@ it("川幅に応じた浅瀬の色を使い、水位だけの変化で湖の水�
     expect(shallow).toBeGreaterThan(0.005);
     expect(bank.getX(nearLake)).toBeLessThan(1);
     expect(bank.getX(nearLake)).toBeGreaterThan(0);
+    expect(flow.getW(nearLake)).toBe(bank.getX(nearLake));
     center.waterVolume = center.area * (0.01 + 0.06);
     expect(sync()).toEqual(wide);
     expect(shore.getY(nearLake)).toBeCloseTo(0.06, 5);
     expect(bank.getX(nearLake)).toBe(0);
+    expect(flow.getW(nearLake)).toBe(0);
+    expect(flow.getW(nearLake - 1)).toBe(0);
     expect(shore.getY(nearLake - 1)).toBeCloseTo(0.06, 5);
     expect(new Vector3().fromBufferAttribute(normal, nearLake).length()).toBeGreaterThan(0.9);
     center.waterVolume = 0;
@@ -173,8 +180,9 @@ it("深く水没した流路を省き、水が引いたら流出先と幅が同�
   }
   source.elevation = 0.36;
   source.surfaceOutflow = { targetId: lake.id, volume: 0.001 };
-  const surface = new PlanetSurface(mesh, new Data3DTexture());
-  const rivers = new RiverPaths(mesh.geometry.faces, surface);
+  const noise = new Data3DTexture();
+  const surface = new PlanetSurface(mesh, noise);
+  const rivers = new RiverPaths(mesh.geometry.faces, surface, noise);
   const sync = () => {
     surface.sync(cells);
     rivers.sync(cells);
@@ -289,6 +297,88 @@ it("岸辺は川の外側で五角形との境界を共有し、根元と岸の�
     sync();
     expect(rivers.banks.visible).toBe(false);
     expect(rivers.bankDistance(center.id, mid)).toBe(Infinity);
+  } finally {
+    rivers.dispose();
+    surface.dispose();
+  }
+});
+
+it("川の両側で下流を向き、境界と五角形の合流点で速度ベクトルが一致する", () => {
+  const { a, b, center, end, rivers, surface, sync } = setup();
+  try {
+    a.surfaceOutflow = { targetId: center.id, volume: 0.002 };
+    b.surfaceOutflow = { targetId: center.id, volume: 0.001 };
+    center.surfaceOutflow = { targetId: end.id, volume: 0.003 };
+    const points = sync();
+    const flow = rivers.mesh.geometry.attributes.riverFlow;
+    const velocity = (i: number) => new Vector3().fromBufferAttribute(flow, i);
+    const direction = (i: number) => velocity(i).normalize();
+    const size = points.length / 6;
+    const shared = new Map<string, Vector3>();
+    let matches = 0;
+    for (let start = 0; start < points.length; start += size) {
+      // 流入・流出それぞれの中央列を確認する。合流点に寄せる支流の先端は除く。
+      const mid = start + Math.floor(size / 6) * 3 + 1;
+      const delta = points[mid + 3].clone().sub(points[mid - 3]).normalize();
+      const sign = direction(mid).dot(delta);
+      expect(Math.abs(sign)).toBeGreaterThan(0.9);
+      for (const i of [start + 1, start + size - 2]) {
+        const key = points[i].toArray().join(",");
+        const d = velocity(i);
+        expect(d.length()).toBeGreaterThan(0);
+        const other = shared.get(key);
+        if (other) {
+          expect(d.distanceTo(other)).toBeLessThan(1e-7);
+          matches++;
+        }
+        shared.set(key, d);
+      }
+    }
+    expect(matches).toBe(5);
+    // 末端の片側ずつについて、実際の上流セルから下流セルへの向きも検証する。
+    const order = [a, b, center, end].sort((x, y) => x.id - y.id);
+    let start = 0;
+    for (const cell of order) {
+      if (cell !== center) {
+        const delta = points[start + size - 2].clone().sub(points[start + 1]);
+        expect(direction(start + 1).dot(delta) * (cell === end ? -1 : 1)).toBeGreaterThan(0);
+      }
+      start += size * (cell === center ? 3 : 1);
+    }
+  } finally {
+    rivers.dispose();
+    surface.dispose();
+  }
+});
+
+it("水位勾配が緩むと減速し、川幅が広がると加速し、岸では中央より遅くなる", () => {
+  const { a, center, rivers, surface, sync } = setup();
+  try {
+    a.area = 0.012;
+    a.waterVolume = center.waterVolume = 0;
+    a.surfaceOutflow = { targetId: center.id, volume: (0.04 / 75) ** 2 };
+    const points = sync();
+    const edge = points.length / 2 - 2;
+    const flow = rivers.mesh.geometry.attributes.riverFlow;
+    const speed = (i = edge) => new Vector3().fromBufferAttribute(flow, i).length();
+    const initial = speed();
+    expect(speed(edge - 1) / initial).toBeCloseTo(0.65);
+    expect(speed(edge + 1) / initial).toBeCloseTo(0.65);
+
+    center.waterVolume = center.area * 0.06;
+    expect(sync()).toEqual(points);
+    const slower = speed();
+    expect(slower).toBeLessThan(initial);
+    a.surfaceOutflow.volume *= 4;
+    sync();
+    expect(speed()).toBeGreaterThan(slower);
+    center.waterVolume = center.area * 0.16;
+    sync();
+    expect(speed()).toBeGreaterThan(0);
+    expect(speed()).toBeLessThan(slower);
+    a.waterVolume = a.area * 2;
+    sync();
+    expect(speed()).toBeCloseTo(0.036, 6);
   } finally {
     rivers.dispose();
     surface.dispose();
