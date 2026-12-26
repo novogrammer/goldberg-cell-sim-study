@@ -5,6 +5,10 @@ export const SOIL_RETENTION = 0.01;
 const FLOW_SPEED = 0.5;
 const LEVEL_EPSILON = 1e-14;
 
+export function soilMoisture(volume: number, area: number, retention = SOIL_RETENTION) {
+  return Math.min(1, volume / (area * retention));
+}
+
 export function surfaceWaterDepth(volume: number, area: number, retention = SOIL_RETENTION) {
   return Math.max(0, volume - area * retention) / area;
 }
@@ -27,7 +31,7 @@ export class SurfaceWater {
   }
 
   moisture(id: number) {
-    return Math.min(1, this.waterVolume[id] / (this.cells[id].area * this.retention));
+    return soilMoisture(this.waterVolume[id], this.cells[id].area, this.retention);
   }
 
   waterDepth(id: number) {

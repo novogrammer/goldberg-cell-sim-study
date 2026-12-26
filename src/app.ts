@@ -4,6 +4,7 @@ import type { AppState } from "./appState";
 import { paintAtPickedPoint, toggleSelectedCell } from "./editor/planetEditor";
 import { createSimulationView } from "./render/createSimulationView";
 import { randomizeCellState } from "./sim/goldberg";
+import snapshot from "./sim/initial-state.json";
 import { createInitialState } from "./sim/initialState";
 import { DEFAULT_RULE_CONFIG, stepSimulation } from "./sim/simulation";
 import { DEFAULT_STEPS_PER_SECOND, SimulationClock } from "./sim/simulationClock";
@@ -41,7 +42,7 @@ class AppController {
   private isDisposed = false;
 
   constructor(root: HTMLElement) {
-    const { mesh, cells, windAngle } = createInitialState();
+    const { mesh, cells, windAngle } = createInitialState(snapshot);
     this.meshData = mesh;
     this.windAngle = windAngle;
     this.appState = {

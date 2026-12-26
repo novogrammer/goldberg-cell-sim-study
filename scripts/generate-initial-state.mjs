@@ -4,6 +4,7 @@ import { runnerImport } from "vite";
 const { createGoldbergMesh, randomizeCellState } = (await runnerImport("./src/sim/goldberg.ts")).module;
 const { DEFAULT_RULE_CONFIG, stepSimulation } = (await runnerImport("./src/sim/simulation.ts")).module;
 const { SimulationClock, STEPS_PER_ROTATION } = (await runnerImport("./src/sim/simulationClock.ts")).module;
+const { encodeInitialCell } = (await runnerImport("./src/sim/initialState.ts")).module;
 
 const frequency = 10;
 const seed = 0.5;
@@ -21,18 +22,6 @@ for (let i = 0; i < steps; i++) {
   });
 }
 
-// セル ID 順で保存。地形・近傍関係・風の経路は起動時にメッシュから復元する。
-const state = cells.map(cell => ({
-  baseFertility: cell.baseFertility,
-  fertility: cell.fertility,
-  vegetation: cell.vegetation,
-  moisture: cell.moisture,
-  waterVolume: cell.waterVolume,
-  surfaceOutflow: cell.surfaceOutflow,
-  waterVapor: cell.waterVapor,
-  cloudCover: cell.cloudCover,
-  rainfall: cell.rainfall
-}));
-const snapshot = { frequency, seed, steps, windAngle, cells: state };
+const snapshot = { frequency, seed, steps, windAngle, cells: cells.map(encodeInitialCell) };
 await writeFile(new URL("../src/sim/initial-state.json", import.meta.url), JSON.stringify(snapshot) + "\n");
 console.log(`Saved ${cells.length} cells after ${steps} steps.`);

@@ -55,7 +55,7 @@
 
 [メッシュ生成時](../src/sim/goldberg.ts) に地形、地質、初期の肥沃度と雲量を決めます。雲量は球面上の位置から異なるスケールのノイズを重ねて求め、水蒸気量は水場で 0.55、陸で 0.15 を下限とし、初期雲量の 75% と比較して大きい方を使います。Randomize で両方とも初期分布に戻ります。土地ではセル ID とシードから乱数 `sample` を求め、水分を `0.1 + sample * 0.35 + geology * 0.08`、植生量を `min(sample, geology / 0.5)` にします。栄養量で植生が制限されても初期水量は変わりません。
 
-- **通常起動** では、[生成スクリプト](../scripts/generate-initial-state.mjs) が `randomizeCellState` のシード 0.5 から 10 周（3,600 ステップ）進めた[保存データ](../src/sim/initial-state.json)を[読み込みます](../src/sim/initialState.ts)。セル ID 順に水量・水分・水蒸気・雲量・降雨・地表流・植生・肥沃度を復元します。`baseFertility` は事前計算開始時の値です。整数周なので自転角と日照は角度 0 の状態を使い、風の角度は保存値から再開します。川や水面の表示履歴は保存しません。
+- **通常起動** では、[生成スクリプト](../scripts/generate-initial-state.mjs) が `randomizeCellState` のシード 0.5 から 10 周（3,600 ステップ）進めた[保存データ](../src/sim/initial-state.json)を[読み込みます](../src/sim/initialState.ts)。セル ID 順に、各セルを `[baseFertility, vegetation, waterVolume, waterVapor, cloudCover, rainfall]` で保存します。地表流がある場合だけ末尾に `targetId` と `volume` を追加します。水分は水量とセル面積、現在の肥沃度は地質と植生量から再計算します。`baseFertility` は事前計算開始時の値です。整数周なので自転角と日照は角度 0 の状態を使い、風の角度は保存値から再開します。川や水面の表示履歴は保存しません。
 - **Randomize** は生成時のセル配列を使い、新しいシードで初期化します。ペイントした地形は引き継ぎません。再設定した植生量から肥沃度を計算し、表示の基準となる `baseFertility` も更新します。
 - **[ペイント](../src/editor/planetEditor.ts)** は対象セルの植生量を 0 にし、水分を水場なら 1、土地なら 0 にします。同じ地形を塗った場合もこの処理を行います。植生が保持していた栄養分はすべて土壌に戻り、肥沃度は地質と等しくなります。初期肥沃度、地質、近傍関係、雲量、水蒸気量は維持します。
 
