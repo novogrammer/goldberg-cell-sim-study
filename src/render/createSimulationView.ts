@@ -95,7 +95,8 @@ class SimulationViewAdapter implements SimulationView {
 export function createSimulationView(
   mount: HTMLElement,
   meshData: GoldbergMeshData,
-  cells: Cell[]
+  cells: Cell[],
+  windAngle: number
 ): SimulationView {
-  return new SimulationViewAdapter(createSimulationScene(mount, meshData, cells));
+  return new SimulationViewAdapter(createSimulationScene(mount, meshData, cells, windAngle));
 }

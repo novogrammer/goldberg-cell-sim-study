@@ -76,7 +76,8 @@ class SimulationSceneController implements SimulationScene {
   constructor(
     mount: HTMLElement,
     meshData: GoldbergMeshData,
-    cells: Cell[]
+    cells: Cell[],
+    windAngle: number
   ) {
     this.mount = mount;
 
@@ -146,7 +147,7 @@ class SimulationSceneController implements SimulationScene {
       const neighbors = cell.neighbors.map(id => meshData.geometry.faces[id]);
       this.layouts.push(createCellVegetationLayout(face, cell, neighbors));
     }
-    this.updateCells(cells, 0);
+    this.updateCells(cells, windAngle);
     this.resize();
   }
 
@@ -280,7 +281,8 @@ class SimulationSceneController implements SimulationScene {
 export function createSimulationScene(
   mount: HTMLElement,
   meshData: GoldbergMeshData,
-  cells: Cell[]
+  cells: Cell[],
+  windAngle = 0
 ): SimulationScene {
-  return new SimulationSceneController(mount, meshData, cells);
+  return new SimulationSceneController(mount, meshData, cells, windAngle);
 }

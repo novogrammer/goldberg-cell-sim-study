@@ -3,17 +3,16 @@ import "./style.css";
 import type { AppState } from "./appState";
 import { paintAtPickedPoint, toggleSelectedCell } from "./editor/planetEditor";
 import { createSimulationView } from "./render/createSimulationView";
-import { createGoldbergMesh, randomizeCellState } from "./sim/goldberg";
+import { randomizeCellState } from "./sim/goldberg";
+import { createInitialState } from "./sim/initialState";
 import { DEFAULT_RULE_CONFIG, stepSimulation } from "./sim/simulation";
 import { DEFAULT_STEPS_PER_SECOND, SimulationClock } from "./sim/simulationClock";
-import type { Cell } from "./types";
+import type { Cell, GoldbergMeshData } from "./types";
 import { bindAppEvents } from "./ui/bindAppEvents";
 import { buildSelectedCellSummary } from "./ui/buildSelectedCellSummary";
 import { createAppLayout } from "./ui/createAppLayout";
 import type { HudState } from "./ui/types";
 import { updateHud } from "./ui/updateHud";
-
-const DISPLAY_FREQUENCY = 10;
 
 declare global {
   interface Window {
@@ -35,15 +34,18 @@ class AppController {
   private readonly appState: AppState;
   private readonly cleanupEvents: () => void;
   private readonly elements: ReturnType<typeof createAppLayout>;
-  private readonly meshData = createGoldbergMesh(DISPLAY_FREQUENCY);
+  private readonly meshData: GoldbergMeshData;
   private readonly view: ReturnType<typeof createSimulationView>;
   private readonly clock = new SimulationClock();
-  private windAngle = 0;
+  private windAngle: number;
   private isDisposed = false;
 
   constructor(root: HTMLElement) {
+    const { mesh, cells, windAngle } = createInitialState();
+    this.meshData = mesh;
+    this.windAngle = windAngle;
     this.appState = {
-      cells: randomizeCellState(this.meshData.cells),
+      cells,
       speed: DEFAULT_STEPS_PER_SECOND,
       pausedByUser: false,
       pausedByPaint: false,
@@ -63,7 +65,8 @@ class AppController {
     this.view = createSimulationView(
       this.elements.viewport,
       this.meshData,
-      this.appState.cells
+      this.appState.cells,
+      this.windAngle
     );
     this.cleanupEvents = bindAppEvents(
       this.elements,
